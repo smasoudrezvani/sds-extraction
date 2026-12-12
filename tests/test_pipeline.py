@@ -1,11 +1,13 @@
 """Tests for the record schema and the pipeline (status logic, per-document failure)."""
 
 import logging
+import re
 from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
 
+from sds_extraction.cli import main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.schema import SdsRecord
 
@@ -40,3 +42,29 @@ def test_record_rejects_unknown_status() -> None:
             run_id="run",
             pipeline_version="0.1.0",
         )
+
+
+def test_run_id_is_utc_timestamp_plus_six_hex() -> None:
+    assert re.fullmatch(r"\d{8}T\d{6}Z-[0-9a-f]{6}", make_run_id())
+
+
+def test_parse_args_defaults() -> None:
+    args = parse_args([])
+    assert args.input_dir == Path("data/input")
+    assert args.output_dir == Path("output")
+    assert args.llm == "none"
+
+
+def test_parse_args_rejects_unknown_llm() -> None:
+    with pytest.raises(SystemExit):
+        parse_args(["--llm", "openai"])
+
+
+def test_main_logs_arguments_and_returns_zero(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert main(["--llm", "none"]) == 0
+    logging.shutdown()
+    (log_file,) = (tmp_path / "logs").glob("run_*.log")
+    assert "llm=none" in log_file.read_text(encoding="utf-8")

@@ -1,0 +1,63 @@
+{
+  "run_id": "20261212T153628Z-eeff08",
+  "started_at": "2026-12-12T15:36:29+00:00",
+  "finished_at": "2026-12-12T15:36:34+00:00",
+  "duration_seconds": 5.53,
+  "git_commit": "b53d60438a01909f06f766820d654d45ec198ea3",
+  "pipeline_version": "0.1.0",
+  "python_version": "3.13.5",
+  "platform": "Windows-11-10.0.22631-SP0",
+  "libraries": {
+    "pymupdf": "2.2",
+    "pydantic": "2.14.4",
+    "google-genai": "3.9.0"
+  },
+  "llm": {
+    "enabled": true,
+    "provider": "gemini",
+    "model_id": "gemini-3.1-flash-lite",
+    "temperature": 0.0,
+    "max_output_tokens": 1024,
+    "prompt_version": "v1",
+    "price_usd_per_1m_tokens": {
+      "input": 0.25,
+      "output": 1.5
+    },
+    "requests": 3,
+    "failed_requests": 0,
+    "input_tokens": 2519,
+    "output_tokens": 236,
+    "average_latency_seconds": 1.56,
+    "estimated_cost_usd": 0.000984,
+    "estimated_cost_usd_per_1000_documents": 0.327917
+  },
+  "status_counts": {
+    "ok": 1,
+    "needs_review": 2,
+    "failed": 0
+  },
+  "documents": [
+    {
+      "file": "assSDS-120636860.pdf",
+      "status": "needs_review",
+      "warnings": [
+        "overlay_detected"
+      ],
+      "seconds": 1.33
+    },
+    {
+      "file": "assSDS-123006278.pdf",
+      "status": "ok",
+      "warnings": [],
+      "seconds": 3.12
+    },
+    {
+      "file": "assSDS-128374293.pdf",
+      "status": "needs_review",
+      "warnings": [
+        "overlay_detected"
+      ],
+      "seconds": 1.08
+    }
+  ]
+}

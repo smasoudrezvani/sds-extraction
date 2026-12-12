@@ -35,6 +35,7 @@ USER_TEMPLATE = (
 # Any day-first date with a 4-digit year, with or without a label. example: "21-7-2026"
 ANY_DATE = re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)")
 REJECTED = "llm_rejected:{field}"  # example: "llm_rejected:trade_name"
+DISAGREES = "llm_disagrees:{field}"  # example: "llm_disagrees:revision_date"
 
 
 def build_user_message(header: str, section_1_1: str | None, section_2_2: str | None) -> str:
@@ -96,3 +97,29 @@ def check_llm_fields(
     return LlmFields(
         trade_name=trade_name, revision_date=revision_date, hazard_codes=hazard_codes
     ), warnings
+
+
+def compare(rule_fields: LlmFields, llm_fields: LlmFields) -> dict[str, bool]:
+    """Say per field whether the rules and the LLM agree.
+
+    Names are compared with whitespace normalised, codes as sets (order does not matter).
+
+    Args:
+        rule_fields: Values found by the rules (trade name before overlay resolution).
+        llm_fields: Checked LLM values.
+
+    Returns:
+        Field name -> True if both agree (also when both found nothing).
+    """
+    rule_name, llm_name = rule_fields.trade_name, llm_fields.trade_name
+    return {
+        "trade_name": (clean(rule_name) if rule_name else None)
+        == (clean(llm_name) if llm_name else None),
+        "revision_date": rule_fields.revision_date == llm_fields.revision_date,
+        "hazard_codes": set(rule_fields.hazard_codes) == set(llm_fields.hazard_codes),
+    }
+
+
+def disagreements(agrees: dict[str, bool]) -> list[str]:
+    """Turn the comparison into warnings, e.g. ["llm_disagrees:revision_date"]."""
+    return [DISAGREES.format(field=field) for field, same in agrees.items() if not same]

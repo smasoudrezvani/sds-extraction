@@ -1,6 +1,12 @@
 """Tests for the pure LLM helpers: prompt building, answer checks, comparison, cost. No network."""
 
-from sds_extraction.llm import build_user_message, check_llm_fields, dates_in_text
+from sds_extraction.llm import (
+    build_user_message,
+    check_llm_fields,
+    compare,
+    dates_in_text,
+    disagreements,
+)
 from sds_extraction.schema import LlmFields
 
 
@@ -74,3 +80,35 @@ def test_check_accepts_print_date_because_it_is_in_the_header() -> None:
 
 def test_dates_in_text_normalises_and_skips_impossible_dates() -> None:
     assert dates_in_text("21-7-2026 and 31.02.2026 and 5/3/2026") == {"21/07/2026", "05/03/2026"}
+
+
+def test_compare_same_codes_in_other_order_agree() -> None:
+    rules = answer("Foo", "20/04/2026", ["H225", "EUH066"])
+    llm = answer("Foo", "20/04/2026", ["EUH066", "H225"])
+    assert compare(rules, llm) == {"trade_name": True, "revision_date": True, "hazard_codes": True}
+
+
+def test_compare_names_differing_only_in_whitespace_agree() -> None:
+    assert compare(answer("Foo  Bar", None, []), answer("Foo Bar ", None, []))["trade_name"]
+
+
+def test_compare_different_date_disagrees() -> None:
+    agrees = compare(answer(None, "20/04/2026", []), answer(None, "08/07/2026", []))
+    assert agrees["revision_date"] is False
+
+
+def test_compare_both_found_nothing_agree() -> None:
+    assert compare(answer(None, None, []), answer(None, None, [])) == {
+        "trade_name": True,
+        "revision_date": True,
+        "hazard_codes": True,
+    }
+
+
+def test_compare_rule_found_no_name_but_llm_did_disagrees() -> None:
+    assert compare(answer(None, None, []), answer("Foo", None, []))["trade_name"] is False
+
+
+def test_disagreements_names_each_field_that_differs() -> None:
+    agrees = {"trade_name": True, "revision_date": False, "hazard_codes": False}
+    assert disagreements(agrees) == ["llm_disagrees:revision_date", "llm_disagrees:hazard_codes"]

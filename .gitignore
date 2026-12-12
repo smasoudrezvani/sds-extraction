@@ -1,0 +1,12 @@
+# Secrets — never commit
+.env
+
+# Input PDFs are not ours to republish — copy them into data/input/ (see README)
+data/input/*.pdf
+
+# Python / tooling
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/

@@ -8,7 +8,7 @@ import pymupdf
 import pytest
 from pydantic import ValidationError
 
-from sds_extraction.cli import list_pdfs, log_sections, main, make_run_id, parse_args
+from sds_extraction.cli import list_pdfs, log_document, main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.schema import SdsRecord
 
@@ -77,17 +77,44 @@ def test_list_pdfs_is_sorted_and_only_pdfs(tmp_path: Path) -> None:
     assert [p.name for p in list_pdfs(tmp_path)] == ["a.pdf", "b.pdf"]
 
 
-def test_log_sections_logs_slice_lengths(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+def test_log_document_logs_slices_date_and_codes(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     pdf_path = tmp_path / "doc.pdf"
-    lines = ["1.1 Productidentificatie", "Handelsnaam: Foo", "1.2 Gebruik", "2.2 Etiket", "H319"]
+    lines = [
+        "Afdrukdatum: 08.07.2026",
+        "herzien op: 20.04.2026",
+        "1.1 Productidentificatie",
+        "Handelsnaam: Foo",
+        "1.2 Gebruik",
+        "2.2 Etiket",
+        "H319 Veroorzaakt ernstige oogirritatie.",
+        "2.3 Andere gevaren",
+    ]
     with pymupdf.open() as document:
         page = document.new_page()
         page.insert_text((72, 72), "\n".join(lines))
         document.save(pdf_path)
 
     with caplog.at_level(logging.DEBUG):
-        log_sections(pdf_path)
+        log_document(pdf_path)
 
     assert "doc=doc step=slice section=1.1 chars=" in caplog.text
-    assert "section=2.2 chars=None" in caplog.text
     assert "Handelsnaam: Foo" in caplog.text
+    assert "step=date value=20/04/2026 source='herzien op: 20.04.2026'" in caplog.text
+    assert "step=codes value=['H319']" in caplog.text
+
+
+def test_log_document_without_2_2_logs_codes_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    pdf_path = tmp_path / "doc.pdf"
+    with pymupdf.open() as document:
+        document.new_page().insert_text((72, 72), "1.1 Productidentificatie\nHandelsnaam: Foo")
+        document.save(pdf_path)
+
+    with caplog.at_level(logging.INFO):
+        log_document(pdf_path)
+
+    assert "step=codes value=None" in caplog.text
+    assert "step=date value=None" in caplog.text

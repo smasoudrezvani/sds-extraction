@@ -8,7 +8,8 @@ from pathlib import Path
 
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pdf_reader import read_pages
-from sds_extraction.sections import join_pages, slice_section
+from sds_extraction.rules import extract_hazard_codes, extract_revision_date
+from sds_extraction.sections import join_pages, page_one_head, slice_section
 
 logger = logging.getLogger(__name__)
 
@@ -21,6 +22,8 @@ RUN_ID_RANDOM_BYTES = 3  # 3 bytes = 6 hex characters, example: a1b2c3
 PDF_PATTERN = "*.pdf"  # example: data/input/example.pdf
 # Subsections we slice: (name, start number, end number). example: 2.2 runs up to the 2.3 heading.
 SECTIONS = (("1.1", "1.1", "1.2"), ("2.2", "2.2", "2.3"))
+# Page-1 lines searched for the revision date; the label sits on line 3-5 in typical headers.
+HEADER_LINES = 15
 
 
 def make_run_id() -> str:
@@ -52,14 +55,21 @@ def list_pdfs(input_dir: Path) -> list[Path]:
     return sorted(input_dir.glob(PDF_PATTERN))
 
 
-def log_sections(path: Path) -> None:
-    """Read one PDF and log its 1.1 and 2.2 slices: full text at DEBUG, length at INFO."""
-    text = join_pages(read_pages(path))
+def log_document(path: Path) -> None:
+    """Read one PDF and log its slices, revision date and hazard codes (temporary, until block 5)."""
+    pages = read_pages(path)
+    text = join_pages(pages)
+    slices: dict[str, str | None] = {}
     for name, start, end in SECTIONS:
-        section = slice_section(text, start, end)
-        length = len(section) if section is not None else None
+        slices[name] = slice_section(text, start, end)
+        length = len(slices[name]) if slices[name] is not None else None
         logger.info("doc=%s step=slice section=%s chars=%s", path.stem, name, length)
-        logger.debug("doc=%s step=slice section=%s text=\n%s", path.stem, name, section)
+        logger.debug("doc=%s step=slice section=%s text=\n%s", path.stem, name, slices[name])
+    revision_date, evidence = extract_revision_date(page_one_head(pages, HEADER_LINES))
+    logger.info("doc=%s step=date value=%s source=%r", path.stem, revision_date, evidence)
+    section_2_2 = slices["2.2"]
+    codes = extract_hazard_codes(section_2_2) if section_2_2 is not None else None
+    logger.info("doc=%s step=codes value=%s", path.stem, codes)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -70,5 +80,5 @@ def main(argv: list[str] | None = None) -> int:
     logger.info("run_id=%s log=%s", run_id, log_path)
     logger.info("input_dir=%s output_dir=%s llm=%s", args.input_dir, args.output_dir, args.llm)
     for path in list_pdfs(args.input_dir):
-        log_sections(path)
+        log_document(path)
     return 0

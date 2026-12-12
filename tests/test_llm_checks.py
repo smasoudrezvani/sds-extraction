@@ -10,6 +10,7 @@ from sds_extraction.llm import (
     dates_in_text,
     disagreements,
     estimate_cost_usd,
+    llm_config,
     token_counts,
 )
 from sds_extraction.schema import LlmFields
@@ -146,3 +147,11 @@ def test_token_counts_without_thinking_or_usage() -> None:
     )
     assert token_counts(usage) == (289, 73)
     assert token_counts(None) == (0, 0)
+
+
+def test_llm_config_is_deterministic_json_with_timeout() -> None:
+    config = llm_config()
+    assert config.temperature == 0.0
+    assert config.response_mime_type == "application/json"
+    assert config.response_schema is LlmFields
+    assert config.http_options.timeout == 60_000

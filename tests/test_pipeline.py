@@ -8,11 +8,20 @@ import pymupdf
 import pytest
 from pydantic import ValidationError
 
-from sds_extraction.cli import list_pdfs, log_document, main, make_run_id, parse_args
+from sds_extraction.cli import list_pdfs, main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pdf_reader import Overlay
-from sds_extraction.pipeline import decide_status, resolve_trade_name
-from sds_extraction.schema import SdsRecord
+from sds_extraction.pipeline import (
+    build_evidence,
+    decide_status,
+    llm_second_reader,
+    process_document,
+    resolve_trade_name,
+    section_warnings,
+    use_llm_name,
+    value_warnings,
+)
+from sds_extraction.schema import LlmCheck, LlmFields, SdsRecord
 
 
 def test_setup_logging_writes_debug_to_utf8_file(tmp_path: Path) -> None:
@@ -78,52 +87,6 @@ def test_list_pdfs_is_sorted_and_only_pdfs(tmp_path: Path) -> None:
     for name in ("b.pdf", "a.pdf", "notes.txt"):
         (tmp_path / name).write_text("x", encoding="utf-8")
     assert [p.name for p in list_pdfs(tmp_path)] == ["a.pdf", "b.pdf"]
-
-
-def test_log_document_logs_slices_date_and_codes(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    pdf_path = tmp_path / "doc.pdf"
-    lines = [
-        "Afdrukdatum: 08.07.2026",
-        "herzien op: 20.04.2026",
-        "1.1 Productidentificatie",
-        "Handelsnaam: Foo",
-        "1.2 Gebruik",
-        "2.2 Etiket",
-        "H319 Veroorzaakt ernstige oogirritatie.",
-        "2.3 Andere gevaren",
-    ]
-    with pymupdf.open() as document:
-        page = document.new_page()
-        page.insert_text((72, 72), "\n".join(lines))
-        document.save(pdf_path)
-
-    with caplog.at_level(logging.DEBUG):
-        log_document(pdf_path)
-
-    assert "doc=doc step=slice section=1.1 chars=" in caplog.text
-    assert "Handelsnaam: Foo" in caplog.text
-    assert "step=trade_name rule='Foo'" in caplog.text
-    assert "step=trade_name value='Foo' alternative=None warnings=[]" in caplog.text
-    assert "step=date value=20/04/2026 source='herzien op: 20.04.2026'" in caplog.text
-    assert "step=codes value=['H319']" in caplog.text
-
-
-def test_log_document_without_2_2_logs_codes_none(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture
-) -> None:
-    pdf_path = tmp_path / "doc.pdf"
-    with pymupdf.open() as document:
-        document.new_page().insert_text((72, 72), "1.1 Productidentificatie\nHandelsnaam: Foo")
-        document.save(pdf_path)
-
-    with caplog.at_level(logging.INFO):
-        log_document(pdf_path)
-
-    assert "step=codes value=None" in caplog.text
-    assert "step=date value=None" in caplog.text
-    assert "warnings=['trade_name_not_found']" in caplog.text
 
 
 def test_resolve_trade_name_hidden_matches_rule_visible_is_primary() -> None:
@@ -204,3 +167,79 @@ def test_status_ok_when_clean() -> None:
 
 def test_status_ok_with_only_no_hazard_codes_warning() -> None:
     assert decide_status("Foo", "20/04/2026", [], ["no_hazard_codes_in_2_2"]) == "ok"
+
+
+def write_pdf(path: Path, lines: list[str]) -> None:
+    """Write a one-page PDF with the given text lines."""
+    with pymupdf.open() as document:
+        document.new_page().insert_text((72, 72), "\n".join(lines))
+        document.save(path)
+
+
+def test_process_document_complete_sds_is_ok(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "doc.pdf"
+    write_pdf(
+        pdf_path,
+        [
+            "Afdrukdatum: 08.07.2026",
+            "herzien op: 20.04.2026",
+            "1.1 Productidentificatie",
+            "Handelsnaam: Foo",
+            "1.2 Gebruik",
+            "2.2 Etiketteringselementen",
+            "H319 Veroorzaakt ernstige oogirritatie.",
+            "2.3 Andere gevaren",
+        ],
+    )
+
+    record, meta = process_document(pdf_path, None, "run-1")
+
+    assert (record.document_id, record.source_file) == ("doc", "doc.pdf")
+    assert (record.trade_name, record.trade_name_alternative) == ("Foo", None)
+    assert record.revision_date == "20/04/2026"
+    assert (record.hazard_statements, record.hazard_statements_text) == (["H319"], "H319")
+    assert (record.status, record.warnings) == ("ok", [])
+    assert record.evidence["trade_name"] == "Handelsnaam: Foo"
+    assert record.evidence["revision_date"] == "herzien op: 20.04.2026"
+    assert record.llm is None and meta is None
+    assert record.run_id == "run-1"
+
+
+def test_process_document_without_2_2_and_date_fails(tmp_path: Path) -> None:
+    pdf_path = tmp_path / "doc.pdf"
+    write_pdf(pdf_path, ["1.1 Productidentificatie", "Handelsnaam: Foo", "1.2 Gebruik"])
+
+    record, _ = process_document(pdf_path, None, "run-1")
+
+    assert record.hazard_statements is None and record.hazard_statements_text is None
+    assert record.status == "failed"
+    assert record.warnings == ["section_2_2_not_found", "revision_date_not_found"]
+
+
+def test_section_warnings_name_each_missing_section() -> None:
+    assert section_warnings({"1.1": None, "2.2": "2.2 Etiket"}) == ["section_1_1_not_found"]
+
+
+def test_value_warnings_empty_codes_differ_from_missing_codes() -> None:
+    assert value_warnings("20/04/2026", []) == ["no_hazard_codes_in_2_2"]
+    assert value_warnings("20/04/2026", None) == []
+    assert value_warnings(None, ["H319"]) == ["revision_date_not_found"]
+
+
+def test_build_evidence_keeps_start_of_2_2_and_skips_missing() -> None:
+    evidence = build_evidence(None, "herzien op: 20.04.2026", "x" * 300)
+    assert evidence == {"revision_date": "herzien op: 20.04.2026", "hazard_statements": "x" * 200}
+
+
+def test_use_llm_name_only_when_rules_found_none() -> None:
+    llm = LlmCheck(fields=LlmFields(trade_name="Foo", revision_date=None, hazard_codes=[]))
+    assert use_llm_name(None, llm) == ("Foo", ["trade_name_from_llm"])
+    assert use_llm_name("Bar", llm) == ("Bar", [])
+    assert use_llm_name(None, LlmCheck(fields=None)) == (None, [])
+    assert use_llm_name(None, None) == (None, [])
+
+
+def test_llm_second_reader_does_nothing_without_client() -> None:
+    rules = LlmFields(trade_name="Foo", revision_date=None, hazard_codes=[])
+    slices = {"1.1": None, "2.2": None}
+    assert llm_second_reader("doc", None, "header", slices, rules) == (None, [], None)

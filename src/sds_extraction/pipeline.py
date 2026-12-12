@@ -1,20 +1,50 @@
 """Process one SDS document end to end and run the whole input folder."""
 
 import logging
+from importlib.metadata import version
+from pathlib import Path
 
-from sds_extraction.pdf_reader import Overlay, clean
-from sds_extraction.schema import Status
+from google import genai
+
+from sds_extraction.llm import (
+    call_llm,
+    check_llm_fields,
+    compare,
+    disagreements,
+    estimate_cost_usd,
+)
+from sds_extraction.pdf_reader import Overlay, clean, find_overlays, read_pages
+from sds_extraction.rules import (
+    extract_hazard_codes,
+    extract_revision_date,
+    extract_trade_name,
+    format_codes,
+)
+from sds_extraction.schema import LlmCheck, LlmFields, SdsRecord, Status
+from sds_extraction.sections import join_pages, page_one_head, slice_section
 
 logger = logging.getLogger(__name__)
+
+PIPELINE_VERSION = version("sds-extraction")  # from pyproject.toml, example: "0.1.0"
+# Subsections we slice: (name, start number, end number). example: 2.2 runs up to the 2.3 heading.
+SECTIONS = (("1.1", "1.1", "1.2"), ("2.2", "2.2", "2.3"))
+# Page-1 lines searched for the revision date; the label sits on line 3-5 in typical headers.
+HEADER_LINES = 15
+EVIDENCE_CHARS = 200  # characters of the 2.2 slice kept as evidence for the codes
 
 # Which name becomes trade_name when a stamp covers it: "visible" (what a reader sees) or "hidden"
 # (the supplier's original text). The other one goes to trade_name_alternative.
 PRIMARY_TRADE_NAME = "visible"
 WARNING_OVERLAY = "overlay_detected"
 WARNING_NO_TRADE_NAME = "trade_name_not_found"
+WARNING_NO_DATE = "revision_date_not_found"
+WARNING_NO_CODES = "no_hazard_codes_in_2_2"
+WARNING_SECTION_MISSING = "section_{number}_not_found"  # example: "section_2_2_not_found"
+WARNING_LLM_FAILED = "llm_failed"
+WARNING_NAME_FROM_LLM = "trade_name_from_llm"
 # Warnings that are information only and do not send a record to review.
 # example: a mixture with no hazard codes in 2.2 is a normal, correct result.
-INFO_ONLY_WARNINGS = ("no_hazard_codes_in_2_2",)
+INFO_ONLY_WARNINGS = (WARNING_NO_CODES,)
 
 
 def resolve_trade_name(
@@ -72,3 +102,126 @@ def decide_status(
     if any(warning not in INFO_ONLY_WARNINGS for warning in warnings):
         return "needs_review"
     return "ok"
+
+
+def cut_sections(document_id: str, text: str) -> dict[str, str | None]:
+    """Slice subsections 1.1 and 2.2 from the document text; log each slice."""
+    slices = {name: slice_section(text, start, end) for name, start, end in SECTIONS}
+    for name, section in slices.items():
+        length = len(section) if section is not None else None
+        logger.info("doc=%s step=slice section=%s chars=%s", document_id, name, length)
+        logger.debug("doc=%s step=slice section=%s text=\n%s", document_id, name, section)
+    return slices
+
+
+def section_warnings(slices: dict[str, str | None]) -> list[str]:
+    """Warn for every subsection that could not be cut out, e.g. "section_2_2_not_found"."""
+    return [
+        WARNING_SECTION_MISSING.format(number=name.replace(".", "_"))
+        for name, section in slices.items()
+        if section is None
+    ]
+
+
+def value_warnings(revision_date: str | None, hazard_codes: list[str] | None) -> list[str]:
+    """Warn for a missing date and for a 2.2 section without codes ([] but not None)."""
+    warnings = [WARNING_NO_DATE] if revision_date is None else []
+    if hazard_codes == []:
+        warnings.append(WARNING_NO_CODES)
+    return warnings
+
+
+def build_evidence(
+    name_source: str | None, date_source: str | None, section_2_2: str | None
+) -> dict[str, str]:
+    """Source text per field: the label line, the matched date text, the start of section 2.2."""
+    sources = {
+        "trade_name": name_source,
+        "revision_date": date_source,
+        "hazard_statements": section_2_2[:EVIDENCE_CHARS] if section_2_2 is not None else None,
+    }
+    return {field: text for field, text in sources.items() if text is not None}
+
+
+def use_llm_name(trade_name: str | None, llm: LlmCheck | None) -> tuple[str | None, list[str]]:
+    """Use the checked LLM trade name only when the rules found none (warning trade_name_from_llm)."""
+    if trade_name is None and llm is not None and llm.fields is not None and llm.fields.trade_name:
+        return llm.fields.trade_name, [WARNING_NAME_FROM_LLM]
+    return trade_name, []
+
+
+def llm_second_reader(
+    document_id: str,
+    client: genai.Client | None,
+    header: str,
+    slices: dict[str, str | None],
+    rules: LlmFields,
+) -> tuple[LlmCheck | None, list[str], dict | None]:
+    """Ask the LLM, check its answer against the source text and compare it with the rules.
+
+    Returns:
+        (LLM block for the record, warnings, call metadata for the manifest);
+        (None, [], None) when the LLM is off (no client).
+    """
+    if client is None:
+        return None, [], None
+    fields, meta = call_llm(client, header, slices["1.1"], slices["2.2"])
+    logger.info(
+        "doc=%s step=llm model=%s latency=%ss input_tokens=%d output_tokens=%d cost_usd=%.6f",
+        document_id,
+        meta["model_id"],
+        meta["latency_seconds"],
+        meta["input_tokens"],
+        meta["output_tokens"],
+        estimate_cost_usd(meta["input_tokens"], meta["output_tokens"]),
+    )
+    if fields is None:
+        return LlmCheck(fields=None), [WARNING_LLM_FAILED], meta
+    checked, rejected = check_llm_fields(fields, header, slices["1.1"], slices["2.2"])
+    agrees = compare(rules, checked)
+    logger.info("doc=%s step=llm fields=%s agrees=%s", document_id, checked.model_dump(), agrees)
+    return LlmCheck(fields=checked, agrees=agrees), rejected + disagreements(agrees), meta
+
+
+def process_document(
+    path: Path, client: genai.Client | None, run_id: str
+) -> tuple[SdsRecord, dict | None]:
+    """Extract one SDS: read, slice, rules, overlay, optional LLM check, status.
+
+    Args:
+        path: The PDF file.
+        client: Gemini client, or None to run without the LLM.
+        run_id: Id of this run, stored in the record.
+
+    Returns:
+        (the record, LLM call metadata or None when the LLM is off).
+    """
+    pages = read_pages(path)
+    slices = cut_sections(path.stem, join_pages(pages))
+    header = page_one_head(pages, HEADER_LINES)
+    rule_name, name_source = extract_trade_name(slices["1.1"]) if slices["1.1"] else (None, None)
+    trade_name, alternative, warnings = resolve_trade_name(rule_name, find_overlays(path))
+    revision_date, date_source = extract_revision_date(header)
+    codes = extract_hazard_codes(slices["2.2"]) if slices["2.2"] is not None else None
+    warnings = section_warnings(slices) + warnings + value_warnings(revision_date, codes)
+    rules = LlmFields(trade_name=rule_name, revision_date=revision_date, hazard_codes=codes or [])
+    llm, llm_warnings, meta = llm_second_reader(path.stem, client, header, slices, rules)
+    trade_name, name_warnings = use_llm_name(trade_name, llm)
+    warnings += llm_warnings + name_warnings
+    record = SdsRecord(
+        document_id=path.stem,
+        source_file=path.name,
+        trade_name=trade_name,
+        trade_name_alternative=alternative,
+        revision_date=revision_date,
+        hazard_statements=codes,
+        hazard_statements_text=format_codes(codes) if codes is not None else None,
+        status=decide_status(trade_name, revision_date, codes, warnings),
+        warnings=warnings,
+        evidence=build_evidence(name_source, date_source, slices["2.2"]),
+        llm=llm,
+        run_id=run_id,
+        pipeline_version=PIPELINE_VERSION,
+    )
+    logger.info("doc=%s step=record %s", path.stem, record.model_dump_json(exclude={"evidence"}))
+    return record, meta

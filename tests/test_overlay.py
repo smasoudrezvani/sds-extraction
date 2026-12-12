@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pymupdf
 
-from sds_extraction.cli import HEADER_LINES
 from sds_extraction.pdf_reader import (
     Overlay,
     find_overlays,
@@ -12,7 +11,7 @@ from sds_extraction.pdf_reader import (
     is_white_cover,
     read_pages,
 )
-from sds_extraction.pipeline import resolve_trade_name
+from sds_extraction.pipeline import HEADER_LINES, resolve_trade_name
 from sds_extraction.rules import extract_hazard_codes, extract_revision_date, extract_trade_name
 from sds_extraction.sections import join_pages, page_one_head, slice_section
 

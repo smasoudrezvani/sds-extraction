@@ -161,6 +161,18 @@ def token_counts(usage: types.GenerateContentResponseUsageMetadata | None) -> tu
     return usage.prompt_token_count or 0, output
 
 
+def llm_config() -> types.GenerateContentConfig:
+    """Request settings: system prompt, temperature 0, token limit, JSON schema, timeout."""
+    return types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        temperature=TEMPERATURE,
+        max_output_tokens=MAX_OUTPUT_TOKENS,
+        response_mime_type=JSON_MIME_TYPE,
+        response_schema=LlmFields,
+        http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * MS_PER_SECOND),
+    )
+
+
 def call_llm(
     client: genai.Client, header: str, section_1_1: str | None, section_2_2: str | None
 ) -> tuple[LlmFields | None, dict]:
@@ -175,14 +187,7 @@ def call_llm(
     Returns:
         (parsed fields or None on any error, metadata: model_id, latency_seconds, tokens).
     """
-    config = types.GenerateContentConfig(
-        system_instruction=SYSTEM_PROMPT,
-        temperature=TEMPERATURE,
-        max_output_tokens=MAX_OUTPUT_TOKENS,
-        response_mime_type=JSON_MIME_TYPE,
-        response_schema=LlmFields,
-        http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * MS_PER_SECOND),
-    )
+    config = llm_config()
     metadata = {
         "model_id": MODEL_ID,
         "latency_seconds": None,

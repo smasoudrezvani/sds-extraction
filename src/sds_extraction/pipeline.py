@@ -42,6 +42,8 @@ SECTIONS = (("1.1", "1.1", "1.2"), ("2.2", "2.2", "2.3"))
 # Page-1 lines searched for the revision date; the label sits on line 3-5 in typical headers.
 HEADER_LINES = 15
 EVIDENCE_CHARS = 200  # characters of the 2.2 slice kept as evidence for the codes
+# Evidence for a stamped trade name (1-based page). example: page=1 hidden='Foo' visible='FOO 1L'
+OVERLAY_EVIDENCE = "page={page} hidden='{hidden}' visible='{visible}'"
 PDF_PATTERN = "*.pdf"  # example: data/input/example.pdf
 RECORDS_FILE = "records.jsonl"  # one SdsRecord per line, example: output/records.jsonl
 SECONDS_DECIMALS = 2  # processing time per document, example: 0.41
@@ -167,11 +169,19 @@ def value_warnings(revision_date: str | None, hazard_codes: list[str] | None) ->
 
 
 def build_evidence(
-    name_source: str | None, date_source: str | None, section_2_2: str | None
+    name_source: str | None,
+    date_source: str | None,
+    section_2_2: str | None,
+    stamp: Overlay | None,
 ) -> dict[str, str]:
-    """Source text per field: the label line, the matched date text, the start of section 2.2."""
+    """Source text per field: label line, date text, start of 2.2, and the stamp over the name."""
     sources = {
         "trade_name": name_source,
+        "trade_name_overlay": OVERLAY_EVIDENCE.format(
+            page=stamp.page_number + 1, hidden=stamp.hidden_text, visible=stamp.visible_text
+        )
+        if stamp is not None
+        else None,
         "revision_date": date_source,
         "hazard_statements": section_2_2[:EVIDENCE_CHARS] if section_2_2 is not None else None,
     }
@@ -241,7 +251,9 @@ def process_document(
     slices = cut_sections(path.stem, join_pages(pages))
     header = page_one_head(pages, HEADER_LINES)
     rule_name, name_source = extract_trade_name(slices["1.1"]) if slices["1.1"] else (None, None)
-    trade_name, alternative, warnings = resolve_trade_name(rule_name, find_overlays(path))
+    overlays = find_overlays(path)
+    stamp = matching_overlay(rule_name, overlays)
+    trade_name, alternative, warnings = resolve_trade_name(rule_name, overlays)
     revision_date, date_source = extract_revision_date(header)
     codes = extract_hazard_codes(slices["2.2"]) if slices["2.2"] is not None else None
     warnings = section_warnings(slices) + warnings + value_warnings(revision_date, codes)
@@ -259,12 +271,11 @@ def process_document(
         hazard_statements_text=format_codes(codes) if codes is not None else None,
         status=decide_status(trade_name, revision_date, codes, warnings),
         warnings=warnings,
-        evidence=build_evidence(name_source, date_source, slices["2.2"]),
+        evidence=build_evidence(name_source, date_source, slices["2.2"], stamp),
         llm=llm,
         run_id=run_id,
         pipeline_version=PIPELINE_VERSION,
     )
-    logger.info("doc=%s step=record %s", path.stem, record.model_dump_json(exclude={"evidence"}))
     return record, meta
 
 
@@ -321,6 +332,9 @@ def run(
         except Exception:  # any error in one document: record it as failed and continue
             logger.exception("doc=%s step=process failed", path.stem)
             record = failed_record(path, run_id)
+        logger.info(
+            "doc=%s step=record %s", path.stem, record.model_dump_json(exclude={"evidence"})
+        )
         records.append(record)
         seconds = round(time.perf_counter() - started, SECONDS_DECIMALS)
         documents.append(

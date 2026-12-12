@@ -241,7 +241,7 @@ def test_value_warnings_empty_codes_differ_from_missing_codes() -> None:
 
 
 def test_build_evidence_keeps_start_of_2_2_and_skips_missing() -> None:
-    evidence = build_evidence(None, "herzien op: 20.04.2026", "x" * 300)
+    evidence = build_evidence(None, "herzien op: 20.04.2026", "x" * 300, None)
     assert evidence == {"revision_date": "herzien op: 20.04.2026", "hazard_statements": "x" * 200}
 
 
@@ -443,3 +443,16 @@ def test_matching_overlay_ignores_page_number_overlay() -> None:
 
 def test_matching_overlay_without_rule_value_is_none() -> None:
     assert matching_overlay(None, [Overlay("Foo", "FOO", 0)]) is None
+
+
+def test_build_evidence_shows_the_stamp_over_the_trade_name() -> None:
+    stamp = Overlay("Foo Kitchen", "FOO 300ML*12", 0)
+    evidence = build_evidence("Handelsnaam: Foo Kitchen", None, None, stamp)
+    assert evidence == {
+        "trade_name": "Handelsnaam: Foo Kitchen",
+        "trade_name_overlay": "page=1 hidden='Foo Kitchen' visible='FOO 300ML*12'",
+    }
+
+
+def test_build_evidence_without_stamp_has_no_overlay_key() -> None:
+    assert "trade_name_overlay" not in build_evidence("Handelsnaam: Foo", None, None, None)

@@ -29,6 +29,21 @@ def join_pages(pages: list[str]) -> str:
     return PAGE_SEPARATOR.join(pages)
 
 
+def page_one_head(pages: list[str], max_lines: int) -> str:
+    """Return the first lines of page 1: the document header with the revision date.
+
+    Args:
+        pages: Text of each page, in page order.
+        max_lines: How many lines of page 1 to keep.
+
+    Returns:
+        The header text, or "" if there are no pages.
+    """
+    if not pages:
+        return ""
+    return "\n".join(pages[0].splitlines()[:max_lines])
+
+
 def heading_number(line: str) -> str | None:
     """Return the subsection number a line starts with ("2.2"), or None."""
     match = HEADING_NUMBER.match(line)

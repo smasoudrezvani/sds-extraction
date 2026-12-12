@@ -5,7 +5,12 @@ from pathlib import Path
 import pymupdf
 
 from sds_extraction.pdf_reader import read_pages
-from sds_extraction.sections import heading_number, join_pages, slice_section
+from sds_extraction.sections import (
+    heading_number,
+    join_pages,
+    page_one_head,
+    slice_section,
+)
 
 
 def test_read_pages_returns_one_text_per_page(tmp_path: Path) -> None:
@@ -99,3 +104,12 @@ def test_slice_section_missing_end_falls_back_to_next_rubriek() -> None:
 
 def test_slice_section_without_any_end_returns_none() -> None:
     assert slice_section("2.2 Etiketteringselementen\nH336", "2.2", "2.3") is None
+
+
+def test_page_one_head_keeps_only_first_lines_of_page_one() -> None:
+    pages = ["Titel\nAfdrukdatum: 08.07.2026\nherzien op: 20.04.2026\nRUBRIEK 1", "Pagina 2"]
+    assert page_one_head(pages, 3) == "Titel\nAfdrukdatum: 08.07.2026\nherzien op: 20.04.2026"
+
+
+def test_page_one_head_without_pages_is_empty() -> None:
+    assert page_one_head([], 3) == ""

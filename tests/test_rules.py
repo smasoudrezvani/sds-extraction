@@ -1,6 +1,6 @@
 """Unit tests for the rule-based extractors in rules.py."""
 
-from sds_extraction.rules import extract_hazard_codes, extract_revision_date
+from sds_extraction.rules import extract_hazard_codes, extract_revision_date, format_codes
 
 
 def test_revision_date_ignores_print_date_before_it() -> None:
@@ -82,3 +82,11 @@ def test_hazard_codes_none_in_section_gives_empty_list() -> None:
 
 def test_hazard_codes_duplicates_removed_order_kept() -> None:
     assert extract_hazard_codes("H319 H225 H319 EUH066 H225") == ["H319", "H225", "EUH066"]
+
+
+def test_format_codes_joins_with_comma_space() -> None:
+    assert format_codes(["H225", "H319", "EUH066"]) == "H225, H319, EUH066"
+
+
+def test_format_codes_empty_list_gives_empty_text() -> None:
+    assert format_codes([]) == ""

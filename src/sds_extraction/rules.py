@@ -35,6 +35,7 @@ HAZARD_CODE = re.compile(
 # Which codes may carry which suffix. example: "H350i" keeps "i", "H225F" -> H225
 FERTILITY_SUFFIXES = ("FD", "Fd", "Df", "fd", "F", "D", "f", "d")
 ALLOWED_SUFFIXES = {"H360": FERTILITY_SUFFIXES, "H361": FERTILITY_SUFFIXES, "H350": ("i",)}
+CODE_SEPARATOR = ", "  # example: "H225, H319, EUH066"
 
 
 def extract_revision_date(text: str) -> tuple[str | None, str | None]:
@@ -78,3 +79,8 @@ def extract_hazard_codes(section_2_2: str) -> list[str]:
         if code not in codes:
             codes.append(code)
     return codes
+
+
+def format_codes(codes: list[str]) -> str:
+    """Join codes into one readable text, e.g. "H225, H319, EUH066"; "" for no codes."""
+    return CODE_SEPARATOR.join(codes)

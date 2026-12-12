@@ -1,9 +1,9 @@
 {
-  "run_id": "20261212T160207Z-3d15c9",
-  "started_at": "2026-12-12T16:02:07+00:00",
-  "finished_at": "2026-12-12T16:02:08+00:00",
-  "duration_seconds": 0.54,
-  "git_commit": "1422f1095f707853c1493a2d4736d0e5f5cd50af",
+  "run_id": "20261212T160858Z-6abb51",
+  "started_at": "2026-12-12T16:08:58+00:00",
+  "finished_at": "2026-12-12T16:08:59+00:00",
+  "duration_seconds": 0.59,
+  "git_commit": "0203f6eaf8294dc319948cf9b6cbd6fab1a646e8",
   "pipeline_version": "0.1.0",
   "python_version": "3.13.5",
   "platform": "Windows-11-10.0.22631-SP0",
@@ -27,13 +27,13 @@
       "warnings": [
         "overlay_detected"
       ],
-      "seconds": 0.26
+      "seconds": 0.3
     },
     {
       "file": "assSDS-123006278.pdf",
       "status": "ok",
       "warnings": [],
-      "seconds": 0.06
+      "seconds": 0.05
     },
     {
       "file": "assSDS-128374293.pdf",
@@ -41,7 +41,7 @@
       "warnings": [
         "overlay_detected"
       ],
-      "seconds": 0.22
+      "seconds": 0.24
     }
   ]
 }

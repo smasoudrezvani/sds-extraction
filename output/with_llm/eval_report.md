@@ -1,4 +1,4 @@
-| document | field | gold | RULES+OVERLAY | match | LLM | LLM agrees |
+| document | field | gold | RULES+OVERLAY | match | LLM | LLM = final |
 |---|---|---|---|---|---|---|
 | assSDS-120636860 | trade_name | GRF SILICONE S-200 TR CQ 300ML*12 L001 | GRF SILICONE S-200 TR CQ 300ML*12 L001 | yes | Super Silicone Kitchen | no |
 | assSDS-120636860 | trade_name_alternative | Super Silicone Kitchen | Super Silicone Kitchen | yes | n/a | n/a |

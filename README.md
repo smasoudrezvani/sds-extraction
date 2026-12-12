@@ -56,7 +56,7 @@ Tests need no PDFs and no API key; without PDFs the end-to-end test is skipped.
 - **12 of 12 fields match** the hand-checked gold file (`eval/gold.json`), with and without the LLM.
   See `output/rules_only/eval_report.md` and `output/with_llm/eval_report.md`.
 - **Why 2 × `needs_review`:** both PDFs are stamped. A white box hides the original name and a new name
-  is printed on top. We keep the visible name as `trade_name`, the hidden one as `trade_name_alternative`,
+  is printed on top. I keep the visible name as `trade_name`, the hidden one as `trade_name_alternative`,
   and flag the record (`overlay_detected`) so a person can decide.
 - **The LLM** gives the same date and codes for all 3 documents. On the 2 stamped documents it gives the
   hidden name, because it reads text only and cannot see the white box. Only the overlay check sees it.
@@ -99,15 +99,18 @@ Tests need no PDFs and no API key; without PDFs the end-to-end test is skipped.
 
 ## 5. Questions for stakeholders
 
-1. **Which date formats must be supported?** ISO (`2026-04-20`), month names, 2-digit years?
+1. **Which name should master data hold when a stamp covers the supplier's name: the visible one or the hidden one?**
+   This is the biggest open decision. Today I use the visible name and flag the record `needs_review`;
+   one setting (`PRIMARY_TRADE_NAME`) switches it.
+2. **Which date formats must be supported?** ISO (`2026-04-20`), month names, 2-digit years?
    Today these give `null` (status `failed`), so nothing wrong is written, but the record needs a person.
-2. **Should letter suffixes stay (`H360FD`, `H350i`), or be stripped to the brief's `H` + 3 digits?**
+3. **Should letter suffixes stay (`H360FD`, `H350i`), or be stripped to the brief's `H` + 3 digits?**
    I keep them because they change the meaning of the code. This is the one place where I knowingly differ from the brief.
-3. **When a section has no clear end, should the record fail (today), or should we take a best guess and flag it?**
+4. **When a section has no clear end, should the record fail (today), or should we take a best guess and flag it?**
    Today the field is `null`, so codes from later sections can never leak in.
-4. **How many SDSs per month, and where do the records go (PIM / master data, which format)?**
+5. **How many SDSs per month, and where do the records go (PIM / master data, which format)?**
    The volume decides whether LLM cost and speed matter (today about $0.33 per 1,000 documents, and 1.0–1.4 s per document with the LLM vs under 0.3 s without).
-5. **What is the "revision date" when an SDS lists several versions?** Is the latest revision always the right one?
+6. **What is the "revision date" when an SDS lists several versions?** Is the latest revision always the right one?
 
 ## 6. Known limitations
 

@@ -1,7 +1,9 @@
 """Tests for the record schema and the pipeline (status logic, per-document failure)."""
 
+import json
 import logging
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pymupdf
@@ -13,14 +15,19 @@ from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pdf_reader import Overlay
 from sds_extraction.pipeline import (
     build_evidence,
+    build_manifest,
     decide_status,
     failed_record,
+    git_commit,
     list_pdfs,
     llm_second_reader,
+    llm_settings,
+    llm_summary,
     process_document,
     resolve_trade_name,
     run,
     section_warnings,
+    status_counts,
     use_llm_name,
     value_warnings,
     write_records,
@@ -278,3 +285,83 @@ def test_write_records_one_json_per_line_utf8(tmp_path: Path) -> None:
     lines = out.read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2
     assert SdsRecord.model_validate_json(lines[0]).document_id == "België"
+
+
+def call(input_tokens: int, output_tokens: int, latency: float | None) -> dict:
+    return {
+        "model_id": "m",
+        "latency_seconds": latency,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+    }
+
+
+DOCUMENTS = [
+    {"file": "a.pdf", "status": "ok", "warnings": [], "seconds": 0.5, "llm": call(500, 60, 1.0)},
+    {
+        "file": "b.pdf",
+        "status": "needs_review",
+        "warnings": ["llm_failed"],
+        "seconds": 0.4,
+        "llm": call(0, 0, None),
+    },
+    {"file": "c.pdf", "status": "failed", "warnings": [], "seconds": 0.1, "llm": None},
+]
+
+
+def test_llm_summary_counts_requests_failures_tokens_and_cost() -> None:
+    summary = llm_summary(DOCUMENTS, enabled=True)
+    assert (summary["requests"], summary["failed_requests"]) == (2, 1)
+    assert (summary["input_tokens"], summary["output_tokens"]) == (500, 60)
+    assert summary["average_latency_seconds"] == 1.0
+    assert summary["estimated_cost_usd"] == pytest.approx(0.000215)
+    assert summary["estimated_cost_usd_per_1000_documents"] == pytest.approx(0.1075)
+
+
+def test_llm_summary_when_off_says_only_disabled() -> None:
+    assert llm_summary(DOCUMENTS, enabled=False) == {"enabled": False}
+
+
+def test_status_counts_include_zero_counts() -> None:
+    assert status_counts(DOCUMENTS[:1]) == {"ok": 1, "needs_review": 0, "failed": 0}
+
+
+def test_git_commit_outside_a_repository_is_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    assert git_commit() is None
+
+
+def test_build_manifest_has_run_info_and_per_document_results() -> None:
+    started = datetime(2026, 12, 12, 14, 0, 0, tzinfo=UTC)
+    finished = datetime(2026, 12, 12, 14, 0, 3, tzinfo=UTC)
+    manifest = build_manifest("run-1", started, finished, DOCUMENTS, llm_enabled=False)
+    assert manifest["duration_seconds"] == 3.0
+    assert manifest["started_at"] == "2026-12-12T14:00:00+00:00"
+    assert set(manifest["libraries"]) == {"pymupdf", "pydantic", "google-genai"}
+    assert manifest["llm"] == {"enabled": False}
+    assert manifest["documents"][2] == {
+        "file": "c.pdf",
+        "status": "failed",
+        "warnings": [],
+        "seconds": 0.1,
+    }
+    json.dumps(manifest)  # must be JSON-serialisable
+
+
+def test_run_writes_manifest_next_to_records(tmp_path: Path) -> None:
+    input_dir, output_dir = tmp_path / "in", tmp_path / "out"
+    input_dir.mkdir()
+    write_pdf(input_dir / "a.pdf", ["1.1 Product", "Handelsnaam: Foo", "1.2 Gebruik"])
+    run(input_dir, output_dir, None, "run-1")
+    manifest = json.loads((output_dir / "run_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["run_id"] == "run-1"
+    assert manifest["status_counts"] == {"ok": 0, "needs_review": 0, "failed": 1}
+
+
+def test_llm_settings_record_model_temperature_and_prices() -> None:
+    settings = llm_settings()
+    assert settings["model_id"] == "gemini-3.1-flash-lite"
+    assert settings["temperature"] == 0.0
+    assert settings["price_usd_per_1m_tokens"] == {"input": 0.25, "output": 1.5}

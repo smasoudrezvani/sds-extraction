@@ -1,13 +1,23 @@
 """Process one SDS document end to end and run the whole input folder."""
 
+import json
 import logging
+import platform
+import subprocess
 import time
+from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 
 from google import genai
 
 from sds_extraction.llm import (
+    MAX_OUTPUT_TOKENS,
+    MODEL_ID,
+    PRICE_USD_PER_1M_INPUT_TOKENS,
+    PRICE_USD_PER_1M_OUTPUT_TOKENS,
+    PROMPT_VERSION,
+    TEMPERATURE,
     call_llm,
     check_llm_fields,
     compare,
@@ -35,6 +45,14 @@ EVIDENCE_CHARS = 200  # characters of the 2.2 slice kept as evidence for the cod
 PDF_PATTERN = "*.pdf"  # example: data/input/example.pdf
 RECORDS_FILE = "records.jsonl"  # one SdsRecord per line, example: output/records.jsonl
 SECONDS_DECIMALS = 2  # processing time per document, example: 0.41
+MANIFEST_FILE = "run_manifest.json"  # example: output/run_manifest.json
+JSON_INDENT = 2
+COST_DECIMALS = 6  # dollars, example: 0.000984
+DOCUMENTS_PER_COST_UNIT = 1000  # cost is also reported per 1,000 documents
+LLM_PROVIDER = "gemini"
+LIBRARIES = ("pymupdf", "pydantic", "google-genai")  # versions recorded in the manifest
+GIT_COMMIT_COMMAND = ("git", "rev-parse", "HEAD")
+GIT_TIMEOUT_SECONDS = 5
 
 # Which name becomes trade_name when a stamp covers it: "visible" (what a reader sees) or "hidden"
 # (the supplier's original text). The other one goes to trade_name_alternative.
@@ -271,8 +289,10 @@ def run(
         run_id: Id of this run.
 
     Returns:
-        (records, per-document info for the manifest: file, status, warnings, seconds, llm).
+        (records, per-document info: file, status, warnings, seconds, llm call metadata).
+        Also writes records.jsonl and run_manifest.json to output_dir.
     """
+    started_at = datetime.now(UTC)
     records, documents = [], []
     for path in list_pdfs(input_dir):
         started = time.perf_counter()
@@ -294,5 +314,102 @@ def run(
             }
         )
     write_records(records, output_dir / RECORDS_FILE)
-    logger.info("step=run documents=%d records=%s", len(records), output_dir / RECORDS_FILE)
+    manifest = build_manifest(run_id, started_at, datetime.now(UTC), documents, client is not None)
+    write_json(manifest, output_dir / MANIFEST_FILE)
+    logger.info("step=run documents=%d output=%s", len(records), output_dir)
     return records, documents
+
+
+def git_commit() -> str | None:
+    """Return the current git commit hash, or None if git or the repository is not available."""
+    try:
+        result = subprocess.run(
+            GIT_COMMIT_COMMAND,
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=GIT_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip()
+
+
+def status_counts(documents: list[dict]) -> dict[str, int]:
+    """Count documents per status, e.g. {"ok": 1, "needs_review": 2, "failed": 0}."""
+    statuses = [document["status"] for document in documents]
+    return {status: statuses.count(status) for status in ("ok", "needs_review", "failed")}
+
+
+def llm_settings() -> dict:
+    """Fixed LLM settings of this pipeline version, recorded so a run can be reproduced."""
+    return {
+        "provider": LLM_PROVIDER,
+        "model_id": MODEL_ID,
+        "temperature": TEMPERATURE,
+        "max_output_tokens": MAX_OUTPUT_TOKENS,
+        "prompt_version": PROMPT_VERSION,
+        "price_usd_per_1m_tokens": {
+            "input": PRICE_USD_PER_1M_INPUT_TOKENS,
+            "output": PRICE_USD_PER_1M_OUTPUT_TOKENS,
+        },
+    }
+
+
+def llm_summary(documents: list[dict], enabled: bool) -> dict:
+    """LLM settings and usage for the run: requests, failures, tokens, latency, estimated cost."""
+    if not enabled:
+        return {"enabled": False}
+    calls = [document["llm"] for document in documents if document["llm"] is not None]
+    input_tokens = sum(call["input_tokens"] for call in calls)
+    output_tokens = sum(call["output_tokens"] for call in calls)
+    latencies = [call["latency_seconds"] for call in calls if call["latency_seconds"] is not None]
+    cost = estimate_cost_usd(input_tokens, output_tokens)
+    per_1000 = cost / len(calls) * DOCUMENTS_PER_COST_UNIT if calls else None
+    return {
+        "enabled": True,
+        **llm_settings(),
+        "requests": len(calls),
+        "failed_requests": sum(WARNING_LLM_FAILED in d["warnings"] for d in documents),
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "average_latency_seconds": (
+            round(sum(latencies) / len(latencies), SECONDS_DECIMALS) if latencies else None
+        ),
+        "estimated_cost_usd": round(cost, COST_DECIMALS),
+        "estimated_cost_usd_per_1000_documents": (
+            round(per_1000, COST_DECIMALS) if per_1000 is not None else None
+        ),
+    }
+
+
+def build_manifest(
+    run_id: str,
+    started_at: datetime,
+    finished_at: datetime,
+    documents: list[dict],
+    llm_enabled: bool,
+) -> dict:
+    """Everything needed to reproduce and audit a run: versions, settings, timings, results."""
+    return {
+        "run_id": run_id,
+        "started_at": started_at.isoformat(timespec="seconds"),
+        "finished_at": finished_at.isoformat(timespec="seconds"),
+        "duration_seconds": round((finished_at - started_at).total_seconds(), SECONDS_DECIMALS),
+        "git_commit": git_commit(),
+        "pipeline_version": PIPELINE_VERSION,
+        "python_version": platform.python_version(),
+        "platform": platform.platform(),
+        "libraries": {name: version(name) for name in LIBRARIES},
+        "llm": llm_summary(documents, llm_enabled),
+        "status_counts": status_counts(documents),
+        "documents": [
+            {key: d[key] for key in ("file", "status", "warnings", "seconds")} for d in documents
+        ],
+    }
+
+
+def write_json(data: dict, path: Path) -> None:
+    """Write a dict as indented UTF-8 JSON; create the folder if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=JSON_INDENT, ensure_ascii=False), encoding="utf-8")

@@ -4,6 +4,10 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
+from sds_extraction.pipeline import run
+
 EVALUATE_PATH = Path(__file__).parent.parent / "eval" / "evaluate.py"
 _spec = importlib.util.spec_from_file_location("evaluate", EVALUATE_PATH)
 evaluate = importlib.util.module_from_spec(_spec)
@@ -103,3 +107,20 @@ def test_main_exit_2_when_gold_not_filled(tmp_path: Path) -> None:
 def test_placeholder_check() -> None:
     assert evaluate.has_placeholders([{**GOLD[0], "hazard_statements": "FILL_ME"}])
     assert not evaluate.has_placeholders(GOLD)
+
+
+REPO_ROOT = Path(__file__).parent.parent
+INPUT_DIR = REPO_ROOT / "data" / "input"
+GOLD_PATH = REPO_ROOT / "eval" / "gold.json"
+
+
+def test_end_to_end_pipeline_matches_gold_on_real_pdfs(tmp_path: Path) -> None:
+    if not list(INPUT_DIR.glob("*.pdf")):
+        pytest.skip(f"no PDFs in {INPUT_DIR}: copy the assignment PDFs there to run this test")
+    records, _ = run(INPUT_DIR, tmp_path, None, "end-to-end")
+
+    by_id = {record.document_id: record.model_dump() for record in records}
+    gold = json.loads(GOLD_PATH.read_text(encoding="utf-8"))
+    mismatches = [row for row in evaluate.evaluate_rows(by_id, gold) if not row["match"]]
+    assert mismatches == []
+    assert len(records) == len(gold)

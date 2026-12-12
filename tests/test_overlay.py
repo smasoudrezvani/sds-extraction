@@ -4,12 +4,17 @@ from pathlib import Path
 
 import pymupdf
 
+from sds_extraction.cli import HEADER_LINES
 from sds_extraction.pdf_reader import (
     Overlay,
     find_overlays,
     inside_fraction,
     is_white_cover,
+    read_pages,
 )
+from sds_extraction.pipeline import resolve_trade_name
+from sds_extraction.rules import extract_hazard_codes, extract_revision_date, extract_trade_name
+from sds_extraction.sections import join_pages, page_one_head, slice_section
 
 WHITE = (1, 1, 1)
 LABEL_POINT = (72, 100)
@@ -77,3 +82,61 @@ def test_inside_fraction_half_inside() -> None:
     box = pymupdf.Rect(0, 0, 10, 10)
     assert inside_fraction(box, pymupdf.Rect(5, 0, 20, 10)) == 0.5
     assert inside_fraction(pymupdf.Rect(0, 0, 0, 0), box) == 0.0
+
+
+PAGE_ONE_TOP = """Veiligheidsinformatieblad
+Afdrukdatum: 08.07.2026
+herzien op: 20.04.2026
+1.1 Productidentificatie"""
+PAGE_ONE_BOTTOM = """1.2 Relevant gebruik
+Lijm
+2.2 Etiketteringselementen
+H225Licht ontvlambare vloeistof en damp.
+Pagina 1 van 2"""
+PAGE_TWO = """Veiligheidsinformatieblad
+(Vervolg van blz. 1)
+EUH066 Herhaalde blootstelling kan een droge huid veroorzaken.
+P210 Verwijderd houden van warmte.
+2.3 Andere gevaren
+Geen."""
+LINE_HEIGHT = 14
+NAME_Y = 140  # baseline of the trade-name line, below the 4 lines of PAGE_ONE_TOP
+NAME_COVER = pymupdf.Rect(155, NAME_Y - 12, 400, NAME_Y + 4)
+
+
+def make_stamped_sds(path: Path) -> None:
+    """Write a 2-page SDS: stamped trade name in 1.1, section 2.2 running onto page 2."""
+    with pymupdf.open() as document:
+        page = document.new_page()
+        page.insert_text((72, NAME_Y - 4 * LINE_HEIGHT), PAGE_ONE_TOP)
+        page.insert_text((72, NAME_Y), "Handelsnaam:")
+        page.insert_text((160, NAME_Y), "Foo Kitchen")
+        page.draw_rect(NAME_COVER, color=None, fill=WHITE)
+        page.insert_text((160, NAME_Y), "FOO 300ML*12")
+        page.insert_text((72, NAME_Y + 2 * LINE_HEIGHT), PAGE_ONE_BOTTOM)
+        document.new_page().insert_text((72, 72), PAGE_TWO)
+        document.save(path)
+
+
+def test_pipeline_on_stamped_pdf_keeps_both_names_and_codes_across_page_break(
+    tmp_path: Path,
+) -> None:
+    pdf_path = tmp_path / "stamped_sds.pdf"
+    make_stamped_sds(pdf_path)
+
+    pages = read_pages(pdf_path)
+    text = join_pages(pages)
+    rule_name, _ = extract_trade_name(slice_section(text, "1.1", "1.2") or "")
+    trade_name, alternative, warnings = resolve_trade_name(rule_name, find_overlays(pdf_path))
+    revision_date, _ = extract_revision_date(page_one_head(pages, HEADER_LINES))
+    codes = extract_hazard_codes(slice_section(text, "2.2", "2.3") or "")
+
+    assert len(pages) == 2
+    assert rule_name == "Foo Kitchen"
+    assert (trade_name, alternative, warnings) == (
+        "FOO 300ML*12",
+        "Foo Kitchen",
+        ["overlay_detected"],
+    )
+    assert revision_date == "20/04/2026"
+    assert codes == ["H225", "EUH066"]

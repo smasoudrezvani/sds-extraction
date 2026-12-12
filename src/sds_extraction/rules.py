@@ -25,6 +25,17 @@ REVISION_DATE = re.compile(
 )
 OUTPUT_DATE_FORMAT = "%d/%m/%Y"  # example: 20/04/2026
 
+# H or EUH + exactly 3 digits, no letter/digit directly before, no digit directly after; optional
+# suffix not followed by a lowercase letter. No word boundary after the code: PDFs may glue it to
+# the next word.
+# example: "H225Licht" -> H225, "H361fd" -> H361fd, "H360Dit" -> H360, "H2250" / "P210" -> no match
+HAZARD_CODE = re.compile(
+    r"(?<![A-Za-z0-9])(EUH\d{3}|H\d{3})(?!\d)(?:(FD|Fd|Df|fd|F|D|f|d|i)(?![a-z]))?"
+)
+# Which codes may carry which suffix. example: "H350i" keeps "i", "H225F" -> H225
+FERTILITY_SUFFIXES = ("FD", "Fd", "Df", "fd", "F", "D", "f", "d")
+ALLOWED_SUFFIXES = {"H360": FERTILITY_SUFFIXES, "H361": FERTILITY_SUFFIXES, "H350": ("i",)}
+
 
 def extract_revision_date(text: str) -> tuple[str | None, str | None]:
     """Find the date that follows a revision label and return it as dd/mm/yyyy.
@@ -47,3 +58,23 @@ def extract_revision_date(text: str) -> tuple[str | None, str | None]:
     except ValueError:
         return None, None
     return value.strftime(OUTPUT_DATE_FORMAT), match.group(0)
+
+
+def extract_hazard_codes(section_2_2: str) -> list[str]:
+    """Return the H and EUH codes in the section 2.2 text, in document order, without duplicates.
+
+    P-codes are never returned. Case is kept exactly ("H360Fd" stays "H360Fd").
+
+    Args:
+        section_2_2: Text of subsection 2.2 (label elements).
+
+    Returns:
+        The codes; an empty list if there are none.
+    """
+    codes: list[str] = []
+    for match in HAZARD_CODE.finditer(section_2_2):
+        base, suffix = match.group(1), match.group(2)
+        code = base + suffix if suffix in ALLOWED_SUFFIXES.get(base, ()) else base
+        if code not in codes:
+            codes.append(code)
+    return codes

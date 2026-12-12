@@ -1,6 +1,6 @@
 """Unit tests for the rule-based extractors in rules.py."""
 
-from sds_extraction.rules import extract_revision_date
+from sds_extraction.rules import extract_hazard_codes, extract_revision_date
 
 
 def test_revision_date_ignores_print_date_before_it() -> None:
@@ -34,3 +34,51 @@ def test_revision_date_label_is_case_insensitive_and_german_works() -> None:
 
 def test_revision_date_two_digit_year_gives_none() -> None:
     assert extract_revision_date("herzien op: 20.04.26") == (None, None)
+
+
+def test_hazard_codes_glued_to_next_word() -> None:
+    text = "H225Licht ontvlambare ... H319Veroorzaakt ... EUH066Herhaalde"
+    assert extract_hazard_codes(text) == ["H225", "H319", "EUH066"]
+
+
+def test_hazard_codes_never_return_p_codes() -> None:
+    text = "H224 - Zeer licht ontvlambaar P210 - Verwijderd houden P301+P310+P331"
+    assert extract_hazard_codes(text) == ["H224"]
+
+
+def test_hazard_codes_keep_suffix_and_exact_case() -> None:
+    assert extract_hazard_codes("H360FD H361f H360Fd H361fd H350i") == [
+        "H360FD",
+        "H361f",
+        "H360Fd",
+        "H361fd",
+        "H350i",
+    ]
+
+
+def test_hazard_codes_suffix_followed_by_lowercase_is_a_word() -> None:
+    assert extract_hazard_codes("H360Dit kan de vruchtbaarheid schaden") == ["H360"]
+
+
+def test_hazard_codes_suffix_only_for_its_own_codes() -> None:
+    assert extract_hazard_codes("H225F H350D") == ["H225", "H350"]
+
+
+def test_hazard_codes_euh_has_no_a_suffix() -> None:
+    assert extract_hazard_codes("EUH208A Bevat") == ["EUH208"]
+
+
+def test_hazard_codes_combined_codes_are_split() -> None:
+    assert extract_hazard_codes("H300+H310 Dodelijk") == ["H300", "H310"]
+
+
+def test_hazard_codes_not_inside_other_words_or_numbers() -> None:
+    assert extract_hazard_codes("ABH225 1H319 H2250") == []
+
+
+def test_hazard_codes_none_in_section_gives_empty_list() -> None:
+    assert extract_hazard_codes("Gevarenaanduidingen Niet van toepassing") == []
+
+
+def test_hazard_codes_duplicates_removed_order_kept() -> None:
+    assert extract_hazard_codes("H319 H225 H319 EUH066 H225") == ["H319", "H225", "EUH066"]

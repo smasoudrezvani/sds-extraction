@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sds_extraction.logging_setup import setup_logging
+from sds_extraction.pdf_reader import read_pages
+from sds_extraction.sections import join_pages, slice_section
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +18,9 @@ DEFAULT_OUTPUT_DIR = Path("output")
 LLM_CHOICES = ("gemini", "none")
 RUN_ID_TIME_FORMAT = "%Y%m%dT%H%M%SZ"  # example: 20261212T130311Z
 RUN_ID_RANDOM_BYTES = 3  # 3 bytes = 6 hex characters, example: a1b2c3
+PDF_PATTERN = "*.pdf"  # example: data/input/example.pdf
+# Subsections we slice: (name, start number, end number). example: 2.2 runs up to the 2.3 heading.
+SECTIONS = (("1.1", "1.1", "1.2"), ("2.2", "2.2", "2.3"))
 
 
 def make_run_id() -> str:
@@ -42,6 +47,21 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def list_pdfs(input_dir: Path) -> list[Path]:
+    """Return the PDF files in a folder, sorted by name so every run has the same order."""
+    return sorted(input_dir.glob(PDF_PATTERN))
+
+
+def log_sections(path: Path) -> None:
+    """Read one PDF and log its 1.1 and 2.2 slices: full text at DEBUG, length at INFO."""
+    text = join_pages(read_pages(path))
+    for name, start, end in SECTIONS:
+        section = slice_section(text, start, end)
+        length = len(section) if section is not None else None
+        logger.info("doc=%s step=slice section=%s chars=%s", path.stem, name, length)
+        logger.debug("doc=%s step=slice section=%s text=\n%s", path.stem, name, section)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = parse_args(argv)
@@ -49,4 +69,6 @@ def main(argv: list[str] | None = None) -> int:
     log_path = setup_logging(run_id, LOG_DIR)
     logger.info("run_id=%s log=%s", run_id, log_path)
     logger.info("input_dir=%s output_dir=%s llm=%s", args.input_dir, args.output_dir, args.llm)
+    for path in list_pdfs(args.input_dir):
+        log_sections(path)
     return 0

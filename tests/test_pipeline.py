@@ -4,10 +4,11 @@ import logging
 import re
 from pathlib import Path
 
+import pymupdf
 import pytest
 from pydantic import ValidationError
 
-from sds_extraction.cli import main, make_run_id, parse_args
+from sds_extraction.cli import list_pdfs, log_sections, main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.schema import SdsRecord
 
@@ -68,3 +69,25 @@ def test_main_logs_arguments_and_returns_zero(
     logging.shutdown()
     (log_file,) = (tmp_path / "logs").glob("run_*.log")
     assert "llm=none" in log_file.read_text(encoding="utf-8")
+
+
+def test_list_pdfs_is_sorted_and_only_pdfs(tmp_path: Path) -> None:
+    for name in ("b.pdf", "a.pdf", "notes.txt"):
+        (tmp_path / name).write_text("x", encoding="utf-8")
+    assert [p.name for p in list_pdfs(tmp_path)] == ["a.pdf", "b.pdf"]
+
+
+def test_log_sections_logs_slice_lengths(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    pdf_path = tmp_path / "doc.pdf"
+    lines = ["1.1 Productidentificatie", "Handelsnaam: Foo", "1.2 Gebruik", "2.2 Etiket", "H319"]
+    with pymupdf.open() as document:
+        page = document.new_page()
+        page.insert_text((72, 72), "\n".join(lines))
+        document.save(pdf_path)
+
+    with caplog.at_level(logging.DEBUG):
+        log_sections(pdf_path)
+
+    assert "doc=doc step=slice section=1.1 chars=" in caplog.text
+    assert "section=2.2 chars=None" in caplog.text
+    assert "Handelsnaam: Foo" in caplog.text

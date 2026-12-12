@@ -23,6 +23,7 @@ from sds_extraction.pipeline import (
     llm_second_reader,
     llm_settings,
     llm_summary,
+    matching_overlay,
     process_document,
     resolve_trade_name,
     run,
@@ -424,3 +425,21 @@ def test_main_without_input_pdfs_exits_3_and_writes_nothing(
 def test_llm_check_names_the_rule_comparison() -> None:
     check = LlmCheck(fields=None, agrees_with_rules={"trade_name": True})
     assert check.model_dump() == {"fields": None, "agrees_with_rules": {"trade_name": True}}
+
+
+def test_matching_overlay_on_hidden_text() -> None:
+    stamp = Overlay("Foo Kitchen", "FOO 300ML*12", 0)
+    assert matching_overlay("Foo  Kitchen", [Overlay("63.0", "", 0), stamp]) is stamp
+
+
+def test_matching_overlay_on_visible_text() -> None:
+    stamp = Overlay("Foo Kitchen", "FOO 300ML*12", 0)
+    assert matching_overlay("FOO 300ML*12", [stamp]) is stamp
+
+
+def test_matching_overlay_ignores_page_number_overlay() -> None:
+    assert matching_overlay("Foo", [Overlay("Bladzijde: 1/10", "", 0)]) is None
+
+
+def test_matching_overlay_without_rule_value_is_none() -> None:
+    assert matching_overlay(None, [Overlay("Foo", "FOO", 0)]) is None

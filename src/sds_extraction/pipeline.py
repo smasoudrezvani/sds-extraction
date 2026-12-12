@@ -69,13 +69,24 @@ WARNING_NAME_FROM_LLM = "trade_name_from_llm"
 INFO_ONLY_WARNINGS = (WARNING_NO_CODES,)
 
 
+def matching_overlay(rule_value: str | None, overlays: list[Overlay]) -> Overlay | None:
+    """Return the overlay that covers the trade name: its hidden or visible text equals the rule value.
+
+    Whitespace is normalised. The first match wins; None if there is no rule value or no match.
+    """
+    if rule_value is None:
+        return None
+    target = clean(rule_value)
+    return next((o for o in overlays if target in (o.hidden_text, o.visible_text)), None)
+
+
 def resolve_trade_name(
     rule_value: str | None, overlays: list[Overlay]
 ) -> tuple[str | None, str | None, list[str]]:
     """Decide trade_name and trade_name_alternative when a white box may cover the name.
 
-    An overlay is the trade-name stamp if its hidden or visible text equals the rule value
-    (whitespace normalised). Other overlays (page numbers, footers) are only logged.
+    The trade-name stamp is the overlay found by matching_overlay. Other overlays (page numbers,
+    footers) are only logged.
 
     Args:
         rule_value: Trade name found by the rule in section 1.1, or None.
@@ -86,20 +97,22 @@ def resolve_trade_name(
     """
     if rule_value is None:
         return None, None, [WARNING_NO_TRADE_NAME]
+    stamp = matching_overlay(rule_value, overlays)
     for overlay in overlays:
-        if clean(rule_value) in (overlay.hidden_text, overlay.visible_text):
-            names = {"visible": overlay.visible_text, "hidden": overlay.hidden_text}
-            primary = names.pop(PRIMARY_TRADE_NAME)
-            (other,) = names.values()
-            if not primary:  # nothing painted on top: the other text is the only name
-                return other, None, [WARNING_OVERLAY]
-            return primary, other, [WARNING_OVERLAY]
-        logger.debug(
-            "step=trade_name unrelated overlay hidden=%r visible=%r",
-            overlay.hidden_text,
-            overlay.visible_text,
-        )
-    return rule_value, None, []
+        if overlay is not stamp:
+            logger.debug(
+                "step=trade_name unrelated overlay hidden=%r visible=%r",
+                overlay.hidden_text,
+                overlay.visible_text,
+            )
+    if stamp is None:
+        return rule_value, None, []
+    names = {"visible": stamp.visible_text, "hidden": stamp.hidden_text}
+    primary = names.pop(PRIMARY_TRADE_NAME)
+    (other,) = names.values()
+    if not primary:  # nothing painted on top: the other text is the only name
+        return other, None, [WARNING_OVERLAY]
+    return primary, other, [WARNING_OVERLAY]
 
 
 def decide_status(

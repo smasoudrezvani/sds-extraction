@@ -1,6 +1,7 @@
 """Tests for the pure LLM helpers: prompt building, answer checks, comparison, cost. No network."""
 
 import pytest
+from google.genai import types
 
 from sds_extraction.llm import (
     build_user_message,
@@ -9,6 +10,7 @@ from sds_extraction.llm import (
     dates_in_text,
     disagreements,
     estimate_cost_usd,
+    token_counts,
 )
 from sds_extraction.schema import LlmFields
 
@@ -129,3 +131,18 @@ def test_cost_of_one_small_call() -> None:
 
 def test_cost_of_no_calls_is_zero() -> None:
     assert estimate_cost_usd(0, 0) == 0.0
+
+
+def test_token_counts_add_thinking_tokens_to_output() -> None:
+    usage = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=289, candidates_token_count=73, thoughts_token_count=200
+    )
+    assert token_counts(usage) == (289, 273)
+
+
+def test_token_counts_without_thinking_or_usage() -> None:
+    usage = types.GenerateContentResponseUsageMetadata(
+        prompt_token_count=289, candidates_token_count=73
+    )
+    assert token_counts(usage) == (289, 73)
+    assert token_counts(None) == (0, 0)

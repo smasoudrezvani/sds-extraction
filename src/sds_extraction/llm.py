@@ -2,7 +2,11 @@
 
 import logging
 import re
+import time
 from datetime import date
+
+from google import genai
+from google.genai import types
 
 from sds_extraction.pdf_reader import clean
 from sds_extraction.rules import OUTPUT_DATE_FORMAT, extract_hazard_codes
@@ -14,6 +18,9 @@ MODEL_ID = "gemini-3.1-flash-lite"
 TEMPERATURE = 0.0
 MAX_OUTPUT_TOKENS = 1024  # one answer is ~75 tokens; this only stops a runaway answer
 TIMEOUT_SECONDS = 60
+MS_PER_SECOND = 1000  # HttpOptions.timeout is in milliseconds
+JSON_MIME_TYPE = "application/json"
+LATENCY_DECIMALS = 2  # latency logged as seconds, example: 1.37
 PROMPT_VERSION = "v1"
 # Paid-tier list price for MODEL_ID (standard API, text input/output), Gemini API pricing page,
 # noted 2026-12-12. The free tier costs nothing; this estimate is for comparing with rules only.
@@ -144,3 +151,58 @@ def estimate_cost_usd(input_tokens: int, output_tokens: int) -> float:
         input_tokens * PRICE_USD_PER_1M_INPUT_TOKENS
         + output_tokens * PRICE_USD_PER_1M_OUTPUT_TOKENS
     ) / TOKENS_PER_MILLION
+
+
+def token_counts(usage: types.GenerateContentResponseUsageMetadata | None) -> tuple[int, int]:
+    """Return (input tokens, output tokens incl. thinking) from the response usage; 0 if unknown."""
+    if usage is None:
+        return 0, 0
+    output = (usage.candidates_token_count or 0) + (usage.thoughts_token_count or 0)
+    return usage.prompt_token_count or 0, output
+
+
+def call_llm(
+    client: genai.Client, header: str, section_1_1: str | None, section_2_2: str | None
+) -> tuple[LlmFields | None, dict]:
+    """Ask the LLM for the three fields once (JSON constrained to LlmFields, no retry).
+
+    Args:
+        client: Gemini client, created once per run.
+        header: First lines of page 1.
+        section_1_1: Text of subsection 1.1, or None.
+        section_2_2: Text of subsection 2.2, or None.
+
+    Returns:
+        (parsed fields or None on any error, metadata: model_id, latency_seconds, tokens).
+    """
+    config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
+        temperature=TEMPERATURE,
+        max_output_tokens=MAX_OUTPUT_TOKENS,
+        response_mime_type=JSON_MIME_TYPE,
+        response_schema=LlmFields,
+        http_options=types.HttpOptions(timeout=TIMEOUT_SECONDS * MS_PER_SECOND),
+    )
+    metadata = {
+        "model_id": MODEL_ID,
+        "latency_seconds": None,
+        "input_tokens": 0,
+        "output_tokens": 0,
+    }
+    started = time.perf_counter()
+    try:
+        response = client.models.generate_content(
+            model=MODEL_ID,
+            contents=build_user_message(header, section_1_1, section_2_2),
+            config=config,
+        )
+        metadata["latency_seconds"] = round(time.perf_counter() - started, LATENCY_DECIMALS)
+        metadata["input_tokens"], metadata["output_tokens"] = token_counts(response.usage_metadata)
+        logger.debug("step=llm raw_response=%s", response.text)
+        if not isinstance(response.parsed, LlmFields):
+            logger.error("step=llm answer does not match the LlmFields schema model=%s", MODEL_ID)
+            return None, metadata
+        return response.parsed, metadata
+    except Exception:  # network, API or parsing error: one failed call must not stop the run
+        logger.exception("step=llm call failed model=%s", MODEL_ID)
+        return None, metadata

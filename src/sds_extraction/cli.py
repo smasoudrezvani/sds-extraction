@@ -7,8 +7,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from sds_extraction.logging_setup import setup_logging
-from sds_extraction.pdf_reader import read_pages
-from sds_extraction.rules import extract_hazard_codes, extract_revision_date
+from sds_extraction.pdf_reader import find_overlays, read_pages
+from sds_extraction.pipeline import resolve_trade_name
+from sds_extraction.rules import extract_hazard_codes, extract_revision_date, extract_trade_name
 from sds_extraction.sections import join_pages, page_one_head, slice_section
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,7 @@ def list_pdfs(input_dir: Path) -> list[Path]:
 
 
 def log_document(path: Path) -> None:
-    """Read one PDF and log its slices, revision date and hazard codes (temporary, until block 5)."""
+    """Read one PDF and log slices, trade name, date and codes (temporary, until block 5)."""
     pages = read_pages(path)
     text = join_pages(pages)
     slices: dict[str, str | None] = {}
@@ -65,6 +66,17 @@ def log_document(path: Path) -> None:
         length = len(slices[name]) if slices[name] is not None else None
         logger.info("doc=%s step=slice section=%s chars=%s", path.stem, name, length)
         logger.debug("doc=%s step=slice section=%s text=\n%s", path.stem, name, slices[name])
+    section_1_1 = slices["1.1"]
+    rule_name, name_source = extract_trade_name(section_1_1) if section_1_1 else (None, None)
+    logger.info("doc=%s step=trade_name rule=%r source=%r", path.stem, rule_name, name_source)
+    trade_name, alternative, warnings = resolve_trade_name(rule_name, find_overlays(path))
+    logger.info(
+        "doc=%s step=trade_name value=%r alternative=%r warnings=%s",
+        path.stem,
+        trade_name,
+        alternative,
+        warnings,
+    )
     revision_date, evidence = extract_revision_date(page_one_head(pages, HEADER_LINES))
     logger.info("doc=%s step=date value=%s source=%r", path.stem, revision_date, evidence)
     section_2_2 = slices["2.2"]

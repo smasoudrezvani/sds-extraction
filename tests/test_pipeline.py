@@ -103,6 +103,8 @@ def test_log_document_logs_slices_date_and_codes(
 
     assert "doc=doc step=slice section=1.1 chars=" in caplog.text
     assert "Handelsnaam: Foo" in caplog.text
+    assert "step=trade_name rule='Foo'" in caplog.text
+    assert "step=trade_name value='Foo' alternative=None warnings=[]" in caplog.text
     assert "step=date value=20/04/2026 source='herzien op: 20.04.2026'" in caplog.text
     assert "step=codes value=['H319']" in caplog.text
 
@@ -120,6 +122,7 @@ def test_log_document_without_2_2_logs_codes_none(
 
     assert "step=codes value=None" in caplog.text
     assert "step=date value=None" in caplog.text
+    assert "warnings=['trade_name_not_found']" in caplog.text
 
 
 def test_resolve_trade_name_hidden_matches_rule_visible_is_primary() -> None:

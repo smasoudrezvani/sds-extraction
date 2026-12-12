@@ -5,6 +5,7 @@ from pathlib import Path
 import pymupdf
 
 from sds_extraction.pdf_reader import read_pages
+from sds_extraction.sections import join_pages
 
 
 def test_read_pages_returns_one_text_per_page(tmp_path: Path) -> None:
@@ -20,3 +21,8 @@ def test_read_pages_returns_one_text_per_page(tmp_path: Path) -> None:
     assert len(pages) == 2
     assert "Page one text" in pages[0]
     assert "Page two text" in pages[1]
+
+
+def test_join_pages_keeps_next_page_heading_on_its_own_line() -> None:
+    text = join_pages(["H225 Licht ontvlambaar", "2.3 Andere gevaren"])
+    assert text.splitlines() == ["H225 Licht ontvlambaar", "2.3 Andere gevaren"]

@@ -15,6 +15,11 @@ TEMPERATURE = 0.0
 MAX_OUTPUT_TOKENS = 1024  # one answer is ~75 tokens; this only stops a runaway answer
 TIMEOUT_SECONDS = 60
 PROMPT_VERSION = "v1"
+# Paid-tier list price for MODEL_ID (standard API, text input/output), Gemini API pricing page,
+# noted 2026-12-12. The free tier costs nothing; this estimate is for comparing with rules only.
+PRICE_USD_PER_1M_INPUT_TOKENS = 0.25
+PRICE_USD_PER_1M_OUTPUT_TOKENS = 1.50  # output includes thinking tokens
+TOKENS_PER_MILLION = 1_000_000
 
 SYSTEM_PROMPT = (
     "You extract fields from an EU Safety Data Sheet. Use only the text you are given.\n"
@@ -123,3 +128,19 @@ def compare(rule_fields: LlmFields, llm_fields: LlmFields) -> dict[str, bool]:
 def disagreements(agrees: dict[str, bool]) -> list[str]:
     """Turn the comparison into warnings, e.g. ["llm_disagrees:revision_date"]."""
     return [DISAGREES.format(field=field) for field, same in agrees.items() if not same]
+
+
+def estimate_cost_usd(input_tokens: int, output_tokens: int) -> float:
+    """Estimate the paid-tier price of LLM calls from their token counts.
+
+    Args:
+        input_tokens: Prompt tokens sent.
+        output_tokens: Tokens produced, thinking tokens included.
+
+    Returns:
+        Estimated cost in US dollars.
+    """
+    return (
+        input_tokens * PRICE_USD_PER_1M_INPUT_TOKENS
+        + output_tokens * PRICE_USD_PER_1M_OUTPUT_TOKENS
+    ) / TOKENS_PER_MILLION

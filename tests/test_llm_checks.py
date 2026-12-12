@@ -1,11 +1,14 @@
 """Tests for the pure LLM helpers: prompt building, answer checks, comparison, cost. No network."""
 
+import pytest
+
 from sds_extraction.llm import (
     build_user_message,
     check_llm_fields,
     compare,
     dates_in_text,
     disagreements,
+    estimate_cost_usd,
 )
 from sds_extraction.schema import LlmFields
 
@@ -112,3 +115,17 @@ def test_compare_rule_found_no_name_but_llm_did_disagrees() -> None:
 def test_disagreements_names_each_field_that_differs() -> None:
     agrees = {"trade_name": True, "revision_date": False, "hazard_codes": False}
     assert disagreements(agrees) == ["llm_disagrees:revision_date", "llm_disagrees:hazard_codes"]
+
+
+def test_cost_of_one_million_tokens_each_is_the_list_price() -> None:
+    assert estimate_cost_usd(1_000_000, 0) == pytest.approx(0.25)
+    assert estimate_cost_usd(0, 1_000_000) == pytest.approx(1.50)
+
+
+def test_cost_of_one_small_call() -> None:
+    # 289 input + 73 output tokens, the size of one preflight call
+    assert estimate_cost_usd(289, 73) == pytest.approx(0.00018175)
+
+
+def test_cost_of_no_calls_is_zero() -> None:
+    assert estimate_cost_usd(0, 0) == 0.0

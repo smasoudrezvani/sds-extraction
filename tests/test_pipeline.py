@@ -8,18 +8,22 @@ import pymupdf
 import pytest
 from pydantic import ValidationError
 
-from sds_extraction.cli import list_pdfs, main, make_run_id, parse_args
+from sds_extraction.cli import main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pdf_reader import Overlay
 from sds_extraction.pipeline import (
     build_evidence,
     decide_status,
+    failed_record,
+    list_pdfs,
     llm_second_reader,
     process_document,
     resolve_trade_name,
+    run,
     section_warnings,
     use_llm_name,
     value_warnings,
+    write_records,
 )
 from sds_extraction.schema import LlmCheck, LlmFields, SdsRecord
 
@@ -243,3 +247,34 @@ def test_llm_second_reader_does_nothing_without_client() -> None:
     rules = LlmFields(trade_name="Foo", revision_date=None, hazard_codes=[])
     slices = {"1.1": None, "2.2": None}
     assert llm_second_reader("doc", None, "header", slices, rules) == (None, [], None)
+
+
+def test_run_broken_pdf_is_failed_and_others_are_still_written(tmp_path: Path) -> None:
+    input_dir, output_dir = tmp_path / "in", tmp_path / "out"
+    input_dir.mkdir()
+    good = ["herzien op: 20.04.2026", "1.1 Product", "Handelsnaam: Foo", "1.2 Gebruik"]
+    write_pdf(input_dir / "a.pdf", good + ["2.2 Etiket", "H319", "2.3 Andere"])
+    (input_dir / "b.pdf").write_text("this is not a PDF", encoding="utf-8")
+    write_pdf(input_dir / "c.pdf", good + ["2.2 Etiket", "H225", "2.3 Andere"])
+
+    records, documents = run(input_dir, output_dir, None, "run-1")
+
+    assert [r.status for r in records] == ["ok", "failed", "ok"]
+    assert [d["file"] for d in documents] == ["a.pdf", "b.pdf", "c.pdf"]
+    lines = (output_dir / "records.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [SdsRecord.model_validate_json(line).document_id for line in lines] == ["a", "b", "c"]
+
+
+def test_failed_record_has_nothing_extracted() -> None:
+    record = failed_record(Path("data/input/doc.pdf"), "run-1")
+    assert (record.document_id, record.source_file, record.status) == ("doc", "doc.pdf", "failed")
+    assert record.trade_name is None and record.hazard_statements is None
+
+
+def test_write_records_one_json_per_line_utf8(tmp_path: Path) -> None:
+    record = failed_record(Path("België.pdf"), "run-1")
+    out = tmp_path / "new" / "records.jsonl"
+    write_records([record, record], out)
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 2
+    assert SdsRecord.model_validate_json(lines[0]).document_id == "België"

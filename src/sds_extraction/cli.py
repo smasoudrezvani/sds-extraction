@@ -11,7 +11,7 @@ from dotenv import load_dotenv
 from google import genai
 
 from sds_extraction.logging_setup import setup_logging
-from sds_extraction.pipeline import process_document
+from sds_extraction.pipeline import run
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +21,6 @@ DEFAULT_OUTPUT_DIR = Path("output")
 LLM_CHOICES = ("gemini", "none")
 RUN_ID_TIME_FORMAT = "%Y%m%dT%H%M%SZ"  # example: 20261212T130311Z
 RUN_ID_RANDOM_BYTES = 3  # 3 bytes = 6 hex characters, example: a1b2c3
-PDF_PATTERN = "*.pdf"  # example: data/input/example.pdf
 ENV_FILE = Path(".env")  # optional; loaded from the folder the command runs in
 API_KEY_ENV = "GEMINI_API_KEY"
 EXIT_MISSING_KEY = 2
@@ -51,11 +50,6 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def list_pdfs(input_dir: Path) -> list[Path]:
-    """Return the PDF files in a folder, sorted by name so every run has the same order."""
-    return sorted(input_dir.glob(PDF_PATTERN))
-
-
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = parse_args(argv)
@@ -71,6 +65,5 @@ def main(argv: list[str] | None = None) -> int:
             logger.error("--llm gemini needs %s: set it or put it in .env", API_KEY_ENV)
             return EXIT_MISSING_KEY
         client = genai.Client(api_key=api_key)
-    for path in list_pdfs(args.input_dir):
-        process_document(path, client, run_id)
+    run(args.input_dir, args.output_dir, client, run_id)
     return 0

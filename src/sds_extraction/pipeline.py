@@ -1,6 +1,7 @@
 """Process one SDS document end to end and run the whole input folder."""
 
 import logging
+import time
 from importlib.metadata import version
 from pathlib import Path
 
@@ -31,6 +32,9 @@ SECTIONS = (("1.1", "1.1", "1.2"), ("2.2", "2.2", "2.3"))
 # Page-1 lines searched for the revision date; the label sits on line 3-5 in typical headers.
 HEADER_LINES = 15
 EVIDENCE_CHARS = 200  # characters of the 2.2 slice kept as evidence for the codes
+PDF_PATTERN = "*.pdf"  # example: data/input/example.pdf
+RECORDS_FILE = "records.jsonl"  # one SdsRecord per line, example: output/records.jsonl
+SECONDS_DECIMALS = 2  # processing time per document, example: 0.41
 
 # Which name becomes trade_name when a stamp covers it: "visible" (what a reader sees) or "hidden"
 # (the supplier's original text). The other one goes to trade_name_alternative.
@@ -225,3 +229,70 @@ def process_document(
     )
     logger.info("doc=%s step=record %s", path.stem, record.model_dump_json(exclude={"evidence"}))
     return record, meta
+
+
+def list_pdfs(input_dir: Path) -> list[Path]:
+    """Return the PDF files in a folder, sorted by name so every run has the same order."""
+    return sorted(input_dir.glob(PDF_PATTERN))
+
+
+def failed_record(path: Path, run_id: str) -> SdsRecord:
+    """Record for a document that crashed: nothing extracted, status failed (cause is in the log)."""
+    return SdsRecord(
+        document_id=path.stem,
+        source_file=path.name,
+        trade_name=None,
+        trade_name_alternative=None,
+        revision_date=None,
+        hazard_statements=None,
+        hazard_statements_text=None,
+        status="failed",
+        run_id=run_id,
+        pipeline_version=PIPELINE_VERSION,
+    )
+
+
+def write_records(records: list[SdsRecord], path: Path) -> None:
+    """Write one record per line as JSON (UTF-8); create the folder if needed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [record.model_dump_json() + "\n" for record in records]
+    path.write_text("".join(lines), encoding="utf-8")
+
+
+def run(
+    input_dir: Path, output_dir: Path, client: genai.Client | None, run_id: str
+) -> tuple[list[SdsRecord], list[dict]]:
+    """Process every PDF in sorted order; one failing document never stops the run.
+
+    Args:
+        input_dir: Folder with the PDFs.
+        output_dir: Folder for records.jsonl.
+        client: Gemini client, or None to run without the LLM.
+        run_id: Id of this run.
+
+    Returns:
+        (records, per-document info for the manifest: file, status, warnings, seconds, llm).
+    """
+    records, documents = [], []
+    for path in list_pdfs(input_dir):
+        started = time.perf_counter()
+        meta = None
+        try:
+            record, meta = process_document(path, client, run_id)
+        except Exception:  # any error in one document: record it as failed and continue
+            logger.exception("doc=%s step=process failed", path.stem)
+            record = failed_record(path, run_id)
+        records.append(record)
+        seconds = round(time.perf_counter() - started, SECONDS_DECIMALS)
+        documents.append(
+            {
+                "file": path.name,
+                "status": record.status,
+                "warnings": record.warnings,
+                "seconds": seconds,
+                "llm": meta,
+            }
+        )
+    write_records(records, output_dir / RECORDS_FILE)
+    logger.info("step=run documents=%d records=%s", len(records), output_dir / RECORDS_FILE)
+    return records, documents

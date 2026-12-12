@@ -67,6 +67,7 @@ def test_main_logs_arguments_and_returns_zero(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     assert main(["--llm", "none"]) == 0
     logging.shutdown()
     (log_file,) = (tmp_path / "logs").glob("run_*.log")
@@ -163,3 +164,20 @@ def test_resolve_trade_name_missing_rule_value_warns() -> None:
 
 def test_resolve_trade_name_nothing_on_top_keeps_hidden_name() -> None:
     assert resolve_trade_name("Foo", [Overlay("Foo", "", 0)]) == ("Foo", None, ["overlay_detected"])
+
+
+def test_main_with_gemini_and_no_key_exits_2_before_any_document(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    (tmp_path / "data" / "input").mkdir(parents=True)
+    with pymupdf.open() as document:
+        document.new_page().insert_text((72, 72), "1.1 Productidentificatie")
+        document.save(tmp_path / "data" / "input" / "doc.pdf")
+    assert main(["--llm", "gemini"]) == 2
+    logging.shutdown()
+    (log_file,) = (tmp_path / "logs").glob("run_*.log")
+    log_text = log_file.read_text(encoding="utf-8")
+    assert "--llm gemini needs GEMINI_API_KEY" in log_text
+    assert "step=slice" not in log_text

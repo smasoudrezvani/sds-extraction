@@ -201,8 +201,14 @@ def llm_second_reader(
         return LlmCheck(fields=None), [WARNING_LLM_FAILED], meta
     checked, rejected = check_llm_fields(fields, header, slices["1.1"], slices["2.2"])
     agrees = compare(rules, checked)
-    logger.info("doc=%s step=llm fields=%s agrees=%s", document_id, checked.model_dump(), agrees)
-    return LlmCheck(fields=checked, agrees=agrees), rejected + disagreements(agrees), meta
+    logger.info(
+        "doc=%s step=llm fields=%s agrees_with_rules=%s", document_id, checked.model_dump(), agrees
+    )
+    return (
+        LlmCheck(fields=checked, agrees_with_rules=agrees),
+        rejected + disagreements(agrees),
+        meta,
+    )
 
 
 def process_document(

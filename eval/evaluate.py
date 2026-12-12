@@ -28,7 +28,7 @@ DEFAULT_GOLD = Path("eval/gold.json")
 DEFAULT_REPORT = Path("output/eval_report.md")
 EXIT_MISMATCH = 1
 EXIT_GOLD_NOT_FILLED = 2
-REPORT_HEADER = ("document", "field", "gold", "RULES+OVERLAY", "match", "LLM", "LLM agrees")
+REPORT_HEADER = ("document", "field", "gold", "RULES+OVERLAY", "match", "LLM", "LLM = final")
 
 
 def has_placeholders(gold: list[dict]) -> bool:
@@ -63,7 +63,11 @@ def llm_value(record: dict | None, field: str) -> object:
 
 
 def llm_agrees(final: object, llm: object) -> str:
-    """Do the final value and the LLM value agree? Codes as sets; "n/a" without an LLM value."""
+    """Does the LLM value equal the FINAL value (after overlay resolution)?
+
+    Codes are compared as sets; "n/a" without an LLM value. On a stamped document the LLM reads the
+    hidden name, so this says "no" where the record's agrees_with_rules (before overlay) says true.
+    """
     if llm == NOT_AVAILABLE:
         return NOT_AVAILABLE
     if isinstance(final, list) and isinstance(llm, list):
@@ -88,7 +92,7 @@ def evaluate_rows(records: dict[str, dict], gold: list[dict]) -> list[dict]:
                     "final": display(final) + (f" ({note})" if note else ""),
                     "match": match,
                     "llm": display(llm),
-                    "llm_agrees": llm_agrees(final, llm),
+                    "llm_equals_final": llm_agrees(final, llm),
                 }
             )
     return rows
@@ -109,7 +113,7 @@ def format_report(rows: list[dict]) -> str:
             row["final"],
             "yes" if row["match"] else "**no**",
             row["llm"],
-            row["llm_agrees"],
+            row["llm_equals_final"],
         )
         lines.append("| " + " | ".join(cells) + " |")
     lines += ["", f"{matched} of {len(rows)} fields match.", "", SMOKE_TEST_LINE]

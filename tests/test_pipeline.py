@@ -419,3 +419,8 @@ def test_main_without_input_pdfs_exits_3_and_writes_nothing(
     assert not (tmp_path / "output").exists()
     (log_file,) = (tmp_path / "logs").glob("run_*.log")
     assert "copy the SDS PDFs into it" in log_file.read_text(encoding="utf-8")
+
+
+def test_llm_check_names_the_rule_comparison() -> None:
+    check = LlmCheck(fields=None, agrees_with_rules={"trade_name": True})
+    assert check.model_dump() == {"fields": None, "agrees_with_rules": {"trade_name": True}}

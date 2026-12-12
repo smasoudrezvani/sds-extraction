@@ -58,7 +58,7 @@ def test_llm_value_is_na_without_llm_or_for_alternative() -> None:
     assert evaluate.llm_value(record(), "hazard_statements") == ["EUH066", "H225"]
 
 
-def test_llm_agrees_compares_codes_as_sets() -> None:
+def test_llm_equals_final_compares_codes_as_sets() -> None:
     assert evaluate.llm_agrees(["H225", "EUH066"], ["EUH066", "H225"]) == "yes"
     assert evaluate.llm_agrees("FOO", "Foo") == "no"
     assert evaluate.llm_agrees("FOO", "n/a") == "n/a"

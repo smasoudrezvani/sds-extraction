@@ -16,10 +16,14 @@ class LlmFields(BaseModel):
 
 
 class LlmCheck(BaseModel):
-    """LLM answer after the code checks, and per field whether it agrees with the rules."""
+    """LLM answer after the code checks, plus its comparison with the rules.
+
+    agrees_with_rules: per field, does the checked LLM value equal the rule value before overlay
+    resolution.
+    """
 
     fields: LlmFields | None
-    agrees: dict[str, bool] = Field(default_factory=dict)
+    agrees_with_rules: dict[str, bool] = Field(default_factory=dict)
 
 
 class SdsRecord(BaseModel):

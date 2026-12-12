@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from google import genai
 
 from sds_extraction.logging_setup import setup_logging
-from sds_extraction.pipeline import run
+from sds_extraction.pipeline import list_pdfs, run
 from sds_extraction.schema import SdsRecord
 
 logger = logging.getLogger(__name__)
@@ -26,6 +26,7 @@ RUN_ID_RANDOM_BYTES = 3  # 3 bytes = 6 hex characters, example: a1b2c3
 ENV_FILE = Path(".env")  # optional; loaded from the folder the command runs in
 API_KEY_ENV = "GEMINI_API_KEY"
 EXIT_MISSING_KEY = 2
+EXIT_NO_INPUT = 3  # input folder missing or without PDFs: nothing is written
 SUMMARY_HEADER = ("file", "status", "trade name", "revision date", "hazard codes")
 MISSING_VALUE = "-"  # shown in the summary for a field that could not be extracted
 COLUMN_GAP = "  "
@@ -89,6 +90,9 @@ def main(argv: list[str] | None = None) -> int:
             logger.error("--llm gemini needs %s: set it or put it in .env", API_KEY_ENV)
             return EXIT_MISSING_KEY
         client = genai.Client(api_key=api_key)
+    if not list_pdfs(args.input_dir):
+        logger.error("no PDF files in %s: copy the SDS PDFs into it", args.input_dir)
+        return EXIT_NO_INPUT
     records, _ = run(args.input_dir, args.output_dir, client, run_id)
     sys.stdout.reconfigure(errors="backslashreplace")  # never crash on an unprintable name
     print(format_summary(records))

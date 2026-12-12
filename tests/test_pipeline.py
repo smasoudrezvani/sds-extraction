@@ -88,6 +88,8 @@ def test_main_logs_arguments_and_returns_zero(
 ) -> None:
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    (tmp_path / "data" / "input").mkdir(parents=True)
+    write_pdf(tmp_path / "data" / "input" / "doc.pdf", ["1.1 Productidentificatie"])
     assert main(["--llm", "none"]) == 0
     logging.shutdown()
     (log_file,) = (tmp_path / "logs").glob("run_*.log")
@@ -398,3 +400,22 @@ def test_format_summary_empty_codes_differ_from_missing() -> None:
         update={"hazard_statements": [], "hazard_statements_text": ""}
     )
     assert format_summary([no_codes]).splitlines()[1].split() == ["a.pdf", "failed", "-", "-"]
+
+
+@pytest.mark.parametrize("input_files", [None, [], ["notes.txt"]])
+def test_main_without_input_pdfs_exits_3_and_writes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, input_files: list[str] | None
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    input_dir = tmp_path / "data" / "input"
+    if input_files is not None:  # None = folder missing, [] = empty folder
+        input_dir.mkdir(parents=True)
+        for name in input_files:
+            (input_dir / name).write_text("x", encoding="utf-8")
+
+    assert main(["--llm", "none"]) == 3
+    logging.shutdown()
+    assert not (tmp_path / "output").exists()
+    (log_file,) = (tmp_path / "logs").glob("run_*.log")
+    assert "copy the SDS PDFs into it" in log_file.read_text(encoding="utf-8")

@@ -10,7 +10,7 @@ import pymupdf
 import pytest
 from pydantic import ValidationError
 
-from sds_extraction.cli import main, make_run_id, parse_args
+from sds_extraction.cli import format_summary, main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pdf_reader import Overlay
 from sds_extraction.pipeline import (
@@ -365,3 +365,36 @@ def test_llm_settings_record_model_temperature_and_prices() -> None:
     assert settings["model_id"] == "gemini-3.1-flash-lite"
     assert settings["temperature"] == 0.0
     assert settings["price_usd_per_1m_tokens"] == {"input": 0.25, "output": 1.5}
+
+
+def test_format_summary_aligns_columns_and_marks_missing_values() -> None:
+    complete = failed_record(Path("a.pdf"), "run-1").model_copy(
+        update={
+            "status": "ok",
+            "trade_name": "Foo Bar",
+            "revision_date": "20/04/2026",
+            "hazard_statements": ["H225", "H319"],
+            "hazard_statements_text": "H225, H319",
+        }
+    )
+    lines = format_summary([complete, failed_record(Path("broken.pdf"), "run-1")]).splitlines()
+    assert lines[0].split() == [
+        "file",
+        "status",
+        "trade",
+        "name",
+        "revision",
+        "date",
+        "hazard",
+        "codes",
+    ]
+    assert "Foo Bar" in lines[1] and "20/04/2026" in lines[1] and "H225, H319" in lines[1]
+    assert lines[2].split() == ["broken.pdf", "failed", "-", "-", "-"]
+    assert lines[0].index("status") == lines[1].index("ok") == lines[2].index("failed")
+
+
+def test_format_summary_empty_codes_differ_from_missing() -> None:
+    no_codes = failed_record(Path("a.pdf"), "run-1").model_copy(
+        update={"hazard_statements": [], "hazard_statements_text": ""}
+    )
+    assert format_summary([no_codes]).splitlines()[1].split() == ["a.pdf", "failed", "-", "-"]

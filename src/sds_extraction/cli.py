@@ -4,6 +4,7 @@ import argparse
 import logging
 import os
 import secrets
+import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from google import genai
 
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pipeline import run
+from sds_extraction.schema import SdsRecord
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,9 @@ RUN_ID_RANDOM_BYTES = 3  # 3 bytes = 6 hex characters, example: a1b2c3
 ENV_FILE = Path(".env")  # optional; loaded from the folder the command runs in
 API_KEY_ENV = "GEMINI_API_KEY"
 EXIT_MISSING_KEY = 2
+SUMMARY_HEADER = ("file", "status", "trade name", "revision date", "hazard codes")
+MISSING_VALUE = "-"  # shown in the summary for a field that could not be extracted
+COLUMN_GAP = "  "
 
 
 def make_run_id() -> str:
@@ -50,6 +55,25 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def format_summary(records: list[SdsRecord]) -> str:
+    """Plain-text table of the run: one row per document, columns aligned."""
+    rows = [SUMMARY_HEADER] + [
+        (
+            record.source_file,
+            record.status,
+            record.trade_name or MISSING_VALUE,
+            record.revision_date or MISSING_VALUE,
+            record.hazard_statements_text
+            if record.hazard_statements is not None
+            else MISSING_VALUE,
+        )
+        for record in records
+    ]
+    widths = [max(len(row[column]) for row in rows) for column in range(len(SUMMARY_HEADER))]
+    lines = [COLUMN_GAP.join(cell.ljust(width) for cell, width in zip(row, widths)) for row in rows]
+    return "\n".join(line.rstrip() for line in lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the CLI and return the process exit code."""
     args = parse_args(argv)
@@ -65,5 +89,7 @@ def main(argv: list[str] | None = None) -> int:
             logger.error("--llm gemini needs %s: set it or put it in .env", API_KEY_ENV)
             return EXIT_MISSING_KEY
         client = genai.Client(api_key=api_key)
-    run(args.input_dir, args.output_dir, client, run_id)
+    records, _ = run(args.input_dir, args.output_dir, client, run_id)
+    sys.stdout.reconfigure(errors="backslashreplace")  # never crash on an unprintable name
+    print(format_summary(records))
     return 0

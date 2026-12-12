@@ -1,6 +1,12 @@
 """Optional LLM second reader (Gemini) and the code checks on its answer."""
 
 import logging
+import re
+from datetime import date
+
+from sds_extraction.pdf_reader import clean
+from sds_extraction.rules import OUTPUT_DATE_FORMAT, extract_hazard_codes
+from sds_extraction.schema import LlmFields
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +32,9 @@ USER_TEMPLATE = (
     "=== SECTION 1.1 ===\n{section_1_1}\n\n"
     "=== SECTION 2.2 ===\n{section_2_2}\n"
 )
+# Any day-first date with a 4-digit year, with or without a label. example: "21-7-2026"
+ANY_DATE = re.compile(r"(?<!\d)(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)")
+REJECTED = "llm_rejected:{field}"  # example: "llm_rejected:trade_name"
 
 
 def build_user_message(header: str, section_1_1: str | None, section_2_2: str | None) -> str:
@@ -44,3 +53,46 @@ def build_user_message(header: str, section_1_1: str | None, section_2_2: str | 
         section_1_1=section_1_1 if section_1_1 is not None else MISSING_SECTION,
         section_2_2=section_2_2 if section_2_2 is not None else MISSING_SECTION,
     )
+
+
+def dates_in_text(text: str) -> set[str]:
+    """Return every real calendar date written in the text, as dd/mm/yyyy."""
+    found = set()
+    for day, month, year in ANY_DATE.findall(text):
+        try:
+            found.add(date(int(year), int(month), int(day)).strftime(OUTPUT_DATE_FORMAT))
+        except ValueError:
+            continue
+    return found
+
+
+def check_llm_fields(
+    fields: LlmFields, header: str, section_1_1: str | None, section_2_2: str | None
+) -> tuple[LlmFields, list[str]]:
+    """Keep only LLM values that the source text confirms; reject the others.
+
+    Args:
+        fields: The LLM answer.
+        header: First lines of page 1 (where the revision date is).
+        section_1_1: Text of subsection 1.1, or None.
+        section_2_2: Text of subsection 2.2, or None.
+
+    Returns:
+        (checked fields, warnings such as "llm_rejected:trade_name").
+    """
+    warnings = []
+    trade_name = fields.trade_name
+    if trade_name is not None and clean(trade_name) not in clean(section_1_1 or ""):
+        trade_name = None
+        warnings.append(REJECTED.format(field="trade_name"))
+    revision_date = fields.revision_date
+    if revision_date is not None and revision_date not in dates_in_text(header):
+        revision_date = None
+        warnings.append(REJECTED.format(field="revision_date"))
+    codes_in_source = extract_hazard_codes(section_2_2 or "")
+    hazard_codes = [code for code in fields.hazard_codes if code in codes_in_source]
+    if len(hazard_codes) < len(fields.hazard_codes):
+        warnings.append(REJECTED.format(field="hazard_codes"))
+    return LlmFields(
+        trade_name=trade_name, revision_date=revision_date, hazard_codes=hazard_codes
+    ), warnings

@@ -26,6 +26,7 @@ from sds_extraction.llm import (
 )
 from sds_extraction.pdf_reader import Overlay, clean, find_overlays, read_pages
 from sds_extraction.rules import (
+    code_lines,
     extract_hazard_codes,
     extract_revision_date,
     extract_trade_name,
@@ -174,7 +175,10 @@ def build_evidence(
     section_2_2: str | None,
     stamp: Overlay | None,
 ) -> dict[str, str]:
-    """Source text per field: label line, date text, start of 2.2, and the stamp over the name."""
+    """Source text per field: label line, stamp over the name, date text, lines with the codes.
+
+    The code evidence falls back to the start of 2.2 when no line has a code.
+    """
     sources = {
         "trade_name": name_source,
         "trade_name_overlay": OVERLAY_EVIDENCE.format(
@@ -183,7 +187,9 @@ def build_evidence(
         if stamp is not None
         else None,
         "revision_date": date_source,
-        "hazard_statements": section_2_2[:EVIDENCE_CHARS] if section_2_2 is not None else None,
+        "hazard_statements": (code_lines(section_2_2) or section_2_2[:EVIDENCE_CHARS])
+        if section_2_2 is not None
+        else None,
     }
     return {field: text for field, text in sources.items() if text is not None}
 

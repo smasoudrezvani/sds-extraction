@@ -1,6 +1,7 @@
 """Unit tests for the rule-based extractors in rules.py."""
 
 from sds_extraction.rules import (
+    code_lines,
     extract_hazard_codes,
     extract_revision_date,
     extract_trade_name,
@@ -135,3 +136,16 @@ def test_trade_name_empty_value_gives_none() -> None:
 
 def test_trade_name_only_one_line_break_allowed() -> None:
     assert extract_trade_name("Handelsnaam\n\nFoo") == (None, None)
+
+
+def test_code_lines_keep_lines_with_codes_including_glued_ones() -> None:
+    section = "2.2 Etiketteringselementen\nH225Licht ontvlambaar\nP210 Verwijderd houden\nEUH066 Droge huid"
+    assert code_lines(section) == "H225Licht ontvlambaar\nEUH066 Droge huid"
+
+
+def test_code_lines_drop_p_code_only_line() -> None:
+    assert code_lines("P210 Verwijderd houden") == ""
+
+
+def test_code_lines_without_codes_is_empty() -> None:
+    assert code_lines("2.2 Etiketteringselementen\nNiet van toepassing") == ""

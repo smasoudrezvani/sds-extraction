@@ -456,3 +456,15 @@ def test_build_evidence_shows_the_stamp_over_the_trade_name() -> None:
 
 def test_build_evidence_without_stamp_has_no_overlay_key() -> None:
     assert "trade_name_overlay" not in build_evidence("Handelsnaam: Foo", None, None, None)
+
+
+def test_build_evidence_codes_are_the_lines_with_codes() -> None:
+    section = "2.2 Etiketteringselementen\nGevarenaanduidingen\nH319 Veroorzaakt oogirritatie."
+    assert build_evidence(None, None, section, None) == {
+        "hazard_statements": "H319 Veroorzaakt oogirritatie."
+    }
+
+
+def test_build_evidence_codes_fall_back_to_start_of_2_2_without_codes() -> None:
+    section = "2.2 Etiketteringselementen\nNiet van toepassing"
+    assert build_evidence(None, None, section, None) == {"hazard_statements": section}

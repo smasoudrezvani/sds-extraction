@@ -101,6 +101,14 @@ def extract_hazard_codes(section_2_2: str) -> list[str]:
     return codes
 
 
+def code_lines(section_2_2: str) -> str:
+    """Return only the lines of the 2.2 text that contain an H or EUH code (same HAZARD_CODE pattern).
+
+    Used as evidence for the extracted codes; "" if no line has a code.
+    """
+    return "\n".join(line for line in section_2_2.splitlines() if HAZARD_CODE.search(line))
+
+
 def format_codes(codes: list[str]) -> str:
     """Join codes into one readable text, e.g. "H225, H319, EUH066"; "" for no codes."""
     return CODE_SEPARATOR.join(codes)

@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from sds_extraction.cli import list_pdfs, log_document, main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
 from sds_extraction.pdf_reader import Overlay
-from sds_extraction.pipeline import resolve_trade_name
+from sds_extraction.pipeline import decide_status, resolve_trade_name
 from sds_extraction.schema import SdsRecord
 
 
@@ -181,3 +181,26 @@ def test_main_with_gemini_and_no_key_exits_2_before_any_document(
     log_text = log_file.read_text(encoding="utf-8")
     assert "--llm gemini needs GEMINI_API_KEY" in log_text
     assert "step=slice" not in log_text
+
+
+def test_status_failed_when_any_field_is_missing() -> None:
+    assert decide_status(None, None, None, []) == "failed"
+    assert decide_status("Foo", "20/04/2026", None, []) == "failed"
+    assert decide_status("Foo", None, ["H319"], []) == "failed"
+
+
+def test_status_needs_review_with_overlay_warning() -> None:
+    assert decide_status("FOO", "20/04/2026", ["H319"], ["overlay_detected"]) == "needs_review"
+
+
+def test_status_needs_review_when_llm_disagrees() -> None:
+    warnings = ["llm_disagrees:revision_date"]
+    assert decide_status("Foo", "20/04/2026", ["H319"], warnings) == "needs_review"
+
+
+def test_status_ok_when_clean() -> None:
+    assert decide_status("Foo", "20/04/2026", ["H319"], []) == "ok"
+
+
+def test_status_ok_with_only_no_hazard_codes_warning() -> None:
+    assert decide_status("Foo", "20/04/2026", [], ["no_hazard_codes_in_2_2"]) == "ok"

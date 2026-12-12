@@ -3,6 +3,7 @@
 import logging
 
 from sds_extraction.pdf_reader import Overlay, clean
+from sds_extraction.schema import Status
 
 logger = logging.getLogger(__name__)
 
@@ -11,6 +12,9 @@ logger = logging.getLogger(__name__)
 PRIMARY_TRADE_NAME = "visible"
 WARNING_OVERLAY = "overlay_detected"
 WARNING_NO_TRADE_NAME = "trade_name_not_found"
+# Warnings that are information only and do not send a record to review.
+# example: a mixture with no hazard codes in 2.2 is a normal, correct result.
+INFO_ONLY_WARNINGS = ("no_hazard_codes_in_2_2",)
 
 
 def resolve_trade_name(
@@ -44,3 +48,27 @@ def resolve_trade_name(
             overlay.visible_text,
         )
     return rule_value, None, []
+
+
+def decide_status(
+    trade_name: str | None,
+    revision_date: str | None,
+    hazard_statements: list[str] | None,
+    warnings: list[str],
+) -> Status:
+    """Status of one record: failed if a field is missing, needs_review if warned, else ok.
+
+    Args:
+        trade_name: Final trade name, or None.
+        revision_date: Final revision date, or None.
+        hazard_statements: Final codes; [] is a valid result, None means not extracted.
+        warnings: All warnings for the record.
+
+    Returns:
+        "failed", "needs_review" or "ok".
+    """
+    if trade_name is None or revision_date is None or hazard_statements is None:
+        return "failed"
+    if any(warning not in INFO_ONLY_WARNINGS for warning in warnings):
+        return "needs_review"
+    return "ok"

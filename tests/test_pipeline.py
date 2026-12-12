@@ -10,6 +10,8 @@ from pydantic import ValidationError
 
 from sds_extraction.cli import list_pdfs, log_document, main, make_run_id, parse_args
 from sds_extraction.logging_setup import setup_logging
+from sds_extraction.pdf_reader import Overlay
+from sds_extraction.pipeline import resolve_trade_name
 from sds_extraction.schema import SdsRecord
 
 
@@ -118,3 +120,43 @@ def test_log_document_without_2_2_logs_codes_none(
 
     assert "step=codes value=None" in caplog.text
     assert "step=date value=None" in caplog.text
+
+
+def test_resolve_trade_name_hidden_matches_rule_visible_is_primary() -> None:
+    overlays = [Overlay("Foo", "FOO 300ML*12", 0)]
+    assert resolve_trade_name("Foo", overlays) == ("FOO 300ML*12", "Foo", ["overlay_detected"])
+
+
+def test_resolve_trade_name_visible_matches_rule_also_flags() -> None:
+    overlays = [Overlay("Foo", "FOO 300ML*12", 0)]
+    assert resolve_trade_name("FOO 300ML*12", overlays) == (
+        "FOO 300ML*12",
+        "Foo",
+        ["overlay_detected"],
+    )
+
+
+def test_resolve_trade_name_compares_with_whitespace_normalised() -> None:
+    overlays = [Overlay("Foo Bar", "FOO", 0)]
+    assert resolve_trade_name("Foo   Bar ", overlays)[2] == ["overlay_detected"]
+
+
+def test_resolve_trade_name_unrelated_overlay_gives_no_warning() -> None:
+    overlays = [Overlay("63.0", "", 0), Overlay("Bladzijde: 1/10", "", 0)]
+    assert resolve_trade_name("Foo", overlays) == ("Foo", None, [])
+
+
+def test_resolve_trade_name_no_overlays_keeps_rule_value() -> None:
+    assert resolve_trade_name("Foo", []) == ("Foo", None, [])
+
+
+def test_resolve_trade_name_missing_rule_value_warns() -> None:
+    assert resolve_trade_name(None, [Overlay("Foo", "FOO", 0)]) == (
+        None,
+        None,
+        ["trade_name_not_found"],
+    )
+
+
+def test_resolve_trade_name_nothing_on_top_keeps_hidden_name() -> None:
+    assert resolve_trade_name("Foo", [Overlay("Foo", "", 0)]) == ("Foo", None, ["overlay_detected"])

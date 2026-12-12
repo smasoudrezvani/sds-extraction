@@ -1,6 +1,11 @@
 """Unit tests for the rule-based extractors in rules.py."""
 
-from sds_extraction.rules import extract_hazard_codes, extract_revision_date, format_codes
+from sds_extraction.rules import (
+    extract_hazard_codes,
+    extract_revision_date,
+    extract_trade_name,
+    format_codes,
+)
 
 
 def test_revision_date_ignores_print_date_before_it() -> None:
@@ -90,3 +95,43 @@ def test_format_codes_joins_with_comma_space() -> None:
 
 def test_format_codes_empty_list_gives_empty_text() -> None:
     assert format_codes([]) == ""
+
+
+def test_trade_name_after_label_on_same_line() -> None:
+    assert extract_trade_name("1.1 Productidentificatie\nHandelsnaam: Foo Bar 2T") == (
+        "Foo Bar 2T",
+        "Handelsnaam: Foo Bar 2T",
+    )
+
+
+def test_trade_name_value_in_next_table_cell() -> None:
+    text = "Handelsnaam\n: Foo Bar 2T\nUFI\n: F880-50PP-P00D-6M85"
+    assert extract_trade_name(text)[0] == "Foo Bar 2T"
+
+
+def test_trade_name_english_label() -> None:
+    assert extract_trade_name("Trade name : Foo")[0] == "Foo"
+
+
+def test_trade_name_label_is_case_insensitive() -> None:
+    assert extract_trade_name("HANDELSNAAM: Foo")[0] == "Foo"
+
+
+def test_trade_name_without_label_gives_none() -> None:
+    assert extract_trade_name("1.1 Productidentificatie\nFoo Bar") == (None, None)
+
+
+def test_trade_name_without_letters_gives_none() -> None:
+    assert extract_trade_name("Handelsnaam: 98.60.01") == (None, None)
+
+
+def test_trade_name_ufi_is_not_a_name() -> None:
+    assert extract_trade_name("Handelsnaam: F880-50PP-P00D-6M85") == (None, None)
+
+
+def test_trade_name_empty_value_gives_none() -> None:
+    assert extract_trade_name("Handelsnaam:   ") == (None, None)
+
+
+def test_trade_name_only_one_line_break_allowed() -> None:
+    assert extract_trade_name("Handelsnaam\n\nFoo") == (None, None)

@@ -37,6 +37,26 @@ FERTILITY_SUFFIXES = ("FD", "Fd", "Df", "fd", "F", "D", "f", "d")
 ALLOWED_SUFFIXES = {"H360": FERTILITY_SUFFIXES, "H361": FERTILITY_SUFFIXES, "H350": ("i",)}
 CODE_SEPARATOR = ", "  # example: "H225, H319, EUH066"
 
+# Labels that introduce the trade name in section 1.1, longest first.
+# example: "Handelsnaam: Foo Bar 2T"
+TRADE_NAME_LABELS = (
+    "Handelsnaam/benaming",
+    "Nom commercial",
+    "Product name",
+    "Handelsnaam",
+    "Handelsname",
+    "Productnaam",
+    "Trade name",
+)
+# Label, then spaces/colons with at most ONE line break (table layout), then the rest of that line.
+# example: "Handelsnaam\n: Foo Bar 2T" -> "Foo Bar 2T"
+TRADE_NAME = re.compile(
+    rf"(?:{'|'.join(re.escape(label) for label in TRADE_NAME_LABELS)})[ \t:]*\n?[ \t:]*([^\n]*)",
+    re.IGNORECASE,
+)
+# Unique Formula Identifier: 4 blocks of 4 characters. example: "F880-50PP-P00D-6M85"
+UFI = re.compile(r"[A-Z0-9]{4}(?:-[A-Z0-9]{4}){3}")
+
 
 def extract_revision_date(text: str) -> tuple[str | None, str | None]:
     """Find the date that follows a revision label and return it as dd/mm/yyyy.
@@ -84,3 +104,24 @@ def extract_hazard_codes(section_2_2: str) -> list[str]:
 def format_codes(codes: list[str]) -> str:
     """Join codes into one readable text, e.g. "H225, H319, EUH066"; "" for no codes."""
     return CODE_SEPARATOR.join(codes)
+
+
+def extract_trade_name(section_1_1: str) -> tuple[str | None, str | None]:
+    """Find the value after the first trade-name label in section 1.1.
+
+    The value is the rest of the line, stripped; it is not changed in any other way.
+
+    Args:
+        section_1_1: Text of subsection 1.1 (product identifier).
+
+    Returns:
+        (trade name, matched source text), or (None, None) if there is no label or the value is
+        empty, a UFI, or has no letters.
+    """
+    match = TRADE_NAME.search(section_1_1)
+    if match is None:
+        return None, None
+    value = match.group(1).strip()
+    if not value or UFI.fullmatch(value) or not any(char.isalpha() for char in value):
+        return None, None
+    return value, match.group(0)

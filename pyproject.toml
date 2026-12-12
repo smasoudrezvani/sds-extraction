@@ -1,0 +1,31 @@
+[project]
+name = "sds-extraction"
+version = "0.1.0"
+description = "Extract trade name, revision date and section 2.2 hazard codes from EU Safety Data Sheet PDFs."
+requires-python = ">=3.11"
+dependencies = [
+    "google-genai==3.9.0",
+    "pydantic==2.14.4",
+    "pymupdf==2.2",
+    "python-dotenv==1.2.4",
+]
+
+[project.scripts]
+sds-extract = "sds_extraction.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[dependency-groups]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.7",
+]

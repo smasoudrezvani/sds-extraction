@@ -1,0 +1,23 @@
+[
+  {
+    "document_id": "assSDS-120636860",
+    "trade_name": "GRF SILICONE S-200 TR CQ 300ML*12 L001",
+    "trade_name_alternative": "Super Silicone Kitchen",
+    "revision_date": "15/07/2026",
+    "hazard_statements": ["EUH208", "EUH210"]
+  },
+  {
+    "document_id": "assSDS-123006278",
+    "trade_name": "Kroon-Oil Fuel Optimix 2T",
+    "trade_name_alternative": null,
+    "revision_date": "21/07/2026",
+    "hazard_statements": ["H224", "H304", "H315", "H336", "H411"]
+  },
+  {
+    "document_id": "assSDS-128374293",
+    "trade_name": "BIS CONTACT KIT TR BD 100ML*6 NLFR",
+    "trade_name_alternative": "BISON KIT TRANSPARANT",
+    "revision_date": "20/04/2026",
+    "hazard_statements": ["H225", "H319", "H336", "EUH066"]
+  }
+]

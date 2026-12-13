@@ -179,8 +179,9 @@ def test_status_ok_when_clean() -> None:
     assert decide_status("Foo", "20/04/2026", ["H319"], []) == "ok"
 
 
-def test_status_ok_with_only_no_hazard_codes_warning() -> None:
-    assert decide_status("Foo", "20/04/2026", [], ["no_hazard_codes_in_2_2"]) == "ok"
+def test_status_needs_review_when_2_2_has_no_codes() -> None:
+    # [] may hide a code format the rule misses ("H 225"): a false alarm beats a missed hazard
+    assert decide_status("Foo", "20/04/2026", [], ["no_hazard_codes_in_2_2"]) == "needs_review"
 
 
 def write_pdf(path: Path, lines: list[str]) -> None:

@@ -67,9 +67,9 @@ WARNING_NO_CODES = "no_hazard_codes_in_2_2"
 WARNING_SECTION_MISSING = "section_{number}_not_found"  # example: "section_2_2_not_found"
 WARNING_LLM_FAILED = "llm_failed"
 WARNING_NAME_FROM_LLM = "trade_name_from_llm"
-# Warnings that are information only and do not send a record to review.
-# example: a mixture with no hazard codes in 2.2 is a normal, correct result.
-INFO_ONLY_WARNINGS = (WARNING_NO_CODES,)
+# Warnings that are information only and do not send a record to review. Empty on purpose:
+# "no codes in 2.2" can also mean a code format the rule misses ("H 225"), so a person checks it.
+INFO_ONLY_WARNINGS: tuple[str, ...] = ()
 
 
 def matching_overlay(rule_value: str | None, overlays: list[Overlay]) -> Overlay | None:

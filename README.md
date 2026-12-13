@@ -78,7 +78,7 @@ Tests need no PDFs and no API key; without PDFs the end-to-end test is skipped.
 | Trade name: the text after the first trade-name label in 1.1, copied exactly. | 7 labels (NL, EN, DE, FR). The value may be on the next line (table layout). An empty value, a UFI code or a value without letters is rejected. |
 | Revision date: only the date after a revision label, in the page-1 header. | Never the print date or issue date, and no "take any date" fallback. A wrong date is worse than no date. Output is always dd/mm/yyyy. |
 | `[]` and `null` mean different things. | `[]` = section 2.2 found, no codes in it. `null` = the field could not be extracted. |
-| Status: `failed` if a field is `null`, `needs_review` if there is any warning, else `ok`. | A person only looks at the records that need it. "No codes in 2.2" alone stays `ok`. |
+| Status: `failed` if a field is `null`, `needs_review` if there is any warning, else `ok`. | A person only looks at the records that need it. "No codes in 2.2" also goes to review: it can mean a code format the rule misses (`H 225`), and a false alarm is better than a missed hazard. |
 | Every value keeps its evidence. | The record stores the source line of the name, the stamp (if any), the date text and the lines with the codes, so a reviewer can check each value. |
 | The run manifest counts LLM requests, tokens and the estimated cost. | To compare rules only vs rules + LLM. Cost uses the paid list price ($0.25 / $1.50 per 1M input / output tokens); the free tier costs $0. |
 | PyMuPDF to read the PDFs. | It gives the paint order, which is needed to find the hidden name. It is AGPL, so production needs a licence or another library (e.g. pdfplumber, MIT), and the overlay check would then need to be rebuilt. |

@@ -130,6 +130,21 @@ Tests need no PDFs and no API key; without PDFs the end-to-end test is skipped.
   can also be retired by the provider (one older Gemini model already returned "no longer available").
 - **The cost is an estimate.** It uses today's list price; prices change, and the free tier costs $0.
 
+**Known edge cases** (found in review, not fixed yet; none of them occurs in the 3 documents):
+
+- **Previous revision date wins.** A label like `Vorige revisiedatum: 01.01.2024` before `Revisiedatum: 20.04.2026`
+  gives the old date, because it contains a revision label and the first match counts.
+- **A bare `2.2` line can open section 2.2.** For example a version number `2.2` alone in a header table cell;
+  codes from section 2.1 would then leak into the result.
+- **Label with spaces.** `Handelsnaam / benaming: Foo` gives the trade name `/ benaming: Foo`
+  (only `Handelsnaam/benaming` without spaces is known).
+- **UFI inside the name.** A UFI is rejected only when it is the whole value; `Foo 2T UFI: F880-...`
+  or an empty label followed by a `UFI:` line keeps the UFI text.
+- **Codes glued after a word or code** (`ontvlambaarH225`, `H225H319`) are missed. Codes written with a space
+  (`H 225`) are missed too; an empty code list now goes to `needs_review`, so this is no longer silent.
+- **Evaluation and tests.** `eval/evaluate.py` counts a missing record as a match where the gold value is `null`
+  (no effect on today's 12 of 12), and the `PRIMARY_TRADE_NAME = "hidden"` switch has no test yet.
+
 ## 7. Run details
 
 All values come from `output/with_llm/run_manifest.json` (final run).

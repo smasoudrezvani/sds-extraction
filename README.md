@@ -109,7 +109,7 @@ Tests need no PDFs and no API key; without PDFs the end-to-end test is skipped.
 4. **When a section has no clear end, should the record fail (today), or should we take a best guess and flag it?**
    Today the field is `null`, so codes from later sections can never leak in.
 5. **How many SDSs per month, and where do the records go (PIM / master data, which format)?**
-   The volume decides whether LLM cost and speed matter (today about $0.33 per 1,000 documents, and 1.0–1.4 s per document with the LLM vs under 0.3 s without).
+   The volume decides whether LLM cost and speed matter (today about $0.33 per 1,000 documents, and about 1–3 s per document with the LLM vs under 0.3 s without).
 6. **What is the "revision date" when an SDS lists several versions?** Is the latest revision always the right one?
 
 ## 6. Known limitations
@@ -153,12 +153,12 @@ All values come from `output/with_llm/run_manifest.json` (final run).
 |---|---|
 | LLM | `gemini-3.1-flash-lite` (Google Gemini API, cloud; no GPU needed) |
 | Settings | temperature 0, max 1,024 output tokens, 60 s timeout, no retry, prompt version `v1` |
-| Code version | pipeline `0.1.0`, git commit `0203f6e` (recorded in each manifest) |
+| Code version | pipeline `0.1.0`, git commit `bb994de` (recorded in each manifest) |
 | Platform | Windows 11, Python 3.13.5 (needs 3.11+), PyMuPDF 2.2, Pydantic 2.14.4, google-genai 3.9.0; all versions pinned in `uv.lock` |
 | Context window | model limit 1,048,576 input tokens; we send 520–1,039 tokens per document (about 0.1 %) |
 | Usage (3 documents) | 3 requests, 0 failed, 2,519 input + 236 output tokens |
 | Cost | $0.000984 per run, about $0.33 per 1,000 documents (paid list price: $0.25 / $1.50 per 1M input / output tokens; the free tier costs $0) |
-| Time per document | 0.05–0.3 s rules only, 1.0–1.4 s with the LLM |
+| Time per document | 0.05–0.3 s rules only, about 1–3 s with the LLM (the API speed varies per run) |
 
 **Prompt design, in 4 lines:**
 1. The system prompt repeats the rule definitions (which label, which section, no print date, no P codes, never guess).
